@@ -10,12 +10,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: pages
+  # Isolate PR commits so an older browser run cannot hold up the latest review.
+  # Keep main deployments serialized to prevent older artifacts overwriting newer Pages releases.
+  group: ${{ github.event_name == 'pull_request' && format('pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || 'pages-main' }}
   cancel-in-progress: false
 
 jobs:
   python:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,6 +31,7 @@ jobs:
 
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: web
@@ -41,6 +45,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+        env:
+          VITE_GIT_COMMIT: ${{ github.sha }}
       - name: Browser tests
         run: |
           npm install --no-save playwright axe-core

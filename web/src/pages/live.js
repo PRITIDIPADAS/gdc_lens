@@ -2,6 +2,8 @@ import { h, clear, fmt } from '../lib/dom.js';
 import { loadResults, loadReduced } from '../lib/data.js';
 import { table, section, note } from '../lib/ui.js';
 import { casesUrl, statusUrl, parseGdc, liveMetrics, getJson, API } from '../lib/gdc.js';
+import { recordPortfolioResult } from '../lib/portfolio.js';
+import { createRunManifest } from '../lib/manifest.js';
 
 const SNAP = 'Snapshot, release 46';
 const sInt = d => (d === 0 ? '0' : `${d > 0 ? '+' : '−'}${fmt.int(Math.abs(d))}`);
@@ -27,6 +29,15 @@ function compareTable(snap, live) {
 
 function liveView(snap, st) {
   const { live, log, release, at } = st;
+  recordPortfolioResult({
+    id:'live-gdc',route:'live',title:'Live GDC cohort refresh',
+    summary:{cases_returned:log[0]?.[1],patients_analysed:live.n,deaths_observed:live.deaths,data_release:release||'not reported',fetched_at:at.toISOString()},
+    metrics:{uno_c:live.uno_c,observed_expected_36m:live.oe36,observed_mortality_36m:live.obs36,mean_predicted_mortality_36m:live.exp36,unknown_status_fraction_36m:live.unknown36},
+    evaluation_summary:{schema:'gdclens.evaluation_summary.v1',kind:'live_public_cohort_refresh',model_identifier:'METABRIC-only reduced Cox model',population:'Live public TCGA-BRCA Genomic Data Commons cohort',endpoint:'All-cause overall survival',horizon_months:36,validation_design:'Live refresh against public repository cohort; not a temporal or independent prospective validation',censoring_method:'Kaplan–Meier calibration with unknown-horizon status reported separately',estimates:{patients_analysed:live.n,deaths_observed:live.deaths,uno_c:live.uno_c,observed_expected_36m:live.oe36,observed_mortality_36m:live.obs36,mean_predicted_mortality_36m:live.exp36,unknown_status_fraction_36m:live.unknown36}},
+    evidence_type:'live public GDC refresh',
+    run_manifest:createRunManifest({route:'live',engine:'browser-local GDC API refresh',sourceKind:'live NCI Genomic Data Commons public response',sourceRows:live.n,modelIdentifier:'METABRIC-only reduced Cox model',configuration:{project:'TCGA-BRCA',data_release:release||null,model_predictors:['age','pT','pN']}}),
+    notes:['This is a fresh public-data retrieval; it is distinct from the repository snapshot and remains dependent on GDC availability.'],
+  });
   const kept = log.slice(1).filter(r => r[1] > 0);
   const flow = table(['Step', 'Cases'], [[log[0][0], fmt.int(log[0][1])], ...kept.map(r => [`Left out: ${r[0]}`, fmt.int(r[1])]), ['Analysed', fmt.int(live.n)]], { caption: 'From the GDC response to the analysed patients', left: [0] });
   const times = live.oe36 > 0 ? 1 / live.oe36 : NaN;
@@ -47,6 +58,15 @@ function liveView(snap, st) {
 }
 
 function snapshotView(snap) {
+  recordPortfolioResult({
+    id:'live-gdc',route:'live',title:'GDC release 46 repository snapshot',
+    summary:{patients_analysed:snap.n,deaths_observed:snap.deaths,data_release:'repository snapshot, release 46'},
+    metrics:{uno_c:snap.uno_c,observed_expected_36m:snap.oe36,observed_mortality_36m:snap.obs36,mean_predicted_mortality_36m:snap.exp36},
+    evaluation_summary:{schema:'gdclens.evaluation_summary.v1',kind:'public_cohort_snapshot',model_identifier:'METABRIC-only reduced Cox model',population:'Repository snapshot of public TCGA-BRCA Genomic Data Commons cohort (release 46)',endpoint:'All-cause overall survival',horizon_months:36,validation_design:'Static public-data snapshot; not a temporal or independent prospective validation',censoring_method:'Kaplan–Meier calibration',estimates:{patients_analysed:snap.n,deaths_observed:snap.deaths,uno_c:snap.uno_c,observed_expected_36m:snap.oe36,observed_mortality_36m:snap.obs36,mean_predicted_mortality_36m:snap.exp36}},
+    evidence_type:'precomputed GDC snapshot; not a live refresh',
+    run_manifest:createRunManifest({route:'live',engine:'bundled GDC snapshot fallback',sourceKind:'repository snapshot release 46',sourceRows:snap.n,modelIdentifier:'METABRIC-only reduced Cox model',configuration:{project:'TCGA-BRCA',data_release:'46',model_predictors:['age','pT','pN']}}),
+    notes:['A repository snapshot is shown because a live GDC request was unavailable.'],
+  });
   const row = (l, v) => [l, v];
   return h('div', { class: 'stack' },
     h('div', { class: 'metric-grid' },
@@ -80,7 +100,7 @@ export async function render(root) {
       body.append(liveView(snap, { live, log, release: st && st.data_release, at: new Date() }));
     } catch (e) {
       clear(body);
-      body.append(note(`${e.message}. Showing the snapshot recorded when this site was built, from GDC data release 46.`, 'warn'), snapshotView(snap));
+      body.append(note(`${e.message}. The page is showing the repository snapshot recorded from GDC data release 46.`, 'info'), snapshotView(snap));
     } finally { btn.disabled = false; }
   }
   btn.addEventListener('click', go);

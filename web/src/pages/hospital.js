@@ -1,16 +1,21 @@
 import { h, clear, fmt, download } from '../lib/dom.js';
 import { loadResults, loadModel, loadGrid, demoUrl } from '../lib/data.js';
 import { figure, forest, xy, SERIES } from '../lib/charts.js';
-import { table, section, note } from '../lib/ui.js';
+import { table, section, note, preflightPanel } from '../lib/ui.js';
 import { gridIndex } from '../lib/model.js';
 import { unoCFast } from '../lib/stats.js';
-import { parseCsv, readPatients, analyse, ruleCheck, ruleStatus, bootstrapUno, deathsNeeded, kappaHalfWidth, verdictCounts, FIELD_LABEL } from '../lib/hospital.js';
+import { parseCsv, mapColumns, readPatients, analyse, ruleCheck, ruleStatus, bootstrapUno, deathsNeeded, kappaHalfWidth, verdictCounts, FIELD_LABEL } from '../lib/hospital.js';
+import { sharedCsvPreflight } from '../lib/intake.js';
+import { recordPortfolioResult, removePortfolioResult } from '../lib/portfolio.js';
+import { createRunManifest, sha256Text } from '../lib/manifest.js';
+import { starter, reveal } from '../lib/starter.js';
+import { hospitalVariant } from '../lib/examples.js';
 
 const SITE_NAME = { TCGA: 'TCGA-BRCA (GDC)', M1: 'METABRIC cohort 1', M2: 'METABRIC cohort 2', M3: 'METABRIC cohort 3', M4: 'METABRIC cohort 4', M5: 'METABRIC cohort 5' };
 const TEMPLATE = 'age,T,N,ER,PR,HER2,time_months,event\n58,1,0,pos,pos,neg,61.2,0\n47,2,1,neg,neg,pos,34.0,1\n71,2,0,pos,unk,unk,18.5,0\n';
-const MAX_BYTES = 40e6;
 const MIX = [['age_median', 'Median age (years)', v => fmt.num(v, 0)], ['er_pos', 'ER positive', v => fmt.pct(v, 0)], ['her2_pos', 'HER2 positive', v => fmt.pct(v, 0)], ['t1', 'pT1', v => fmt.pct(v, 0)], ['n0', 'pN0', v => fmt.pct(v, 0)]];
-const VERDICT_NOTE = { SHOW: 'All five evidence checks pass', 'SHOW WITH CAUTION': 'No check fails and at least one is borderline', ABSTAIN: 'At least one check fails, so the Predict page withholds the estimate' };
+const VERDICT_NOTE = { SHOW: 'Five indicators are within their reference ranges', 'SHOW WITH CAUTION': 'Indicators are near one or more reference boundaries', ABSTAIN: 'One or more indicators are outside their reference ranges' };
+const VERDICT_LABEL = { SHOW: 'Within range', 'SHOW WITH CAUTION': 'Near boundary', ABSTAIN: 'Outside range' };
 const ok = Number.isFinite;
 const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
 
@@ -56,11 +61,11 @@ function tiles(A, rep) {
     t('Status known at 3 years', fmt.pct(A.known36, 0), 'died, or followed past 3 years'));
 }
 
-function warnings(A) {
-  const w = [];
-  if (!A.ok[36]) w.push('Follow-up is too short to judge 3-year risk: fewer than 10% of patients are still under observation at 3 years, or fewer than 30 patients have a known 3-year status, or there are fewer than 5 deaths by 3 years. Calibration and the safe-to-reassure check are skipped. The local factor below still uses every patient for as long as they were seen.');
-  if (A.n < 300 || A.deaths < 50) w.push('This is a small sample, so every interval on this page is wide. Treat the results as a first look.');
-  return w.map(t => note(t, 'warn'));
+function profileEvidenceNotes(A) {
+  const notes = [];
+  if (!A.ok[36]) notes.push('36-month calibration and target-threshold summaries are not calculated for this file. The available follow-up and event counts are still used in the metrics that can be estimated.');
+  if (A.n < 300 || A.deaths < 50) notes.push(`Local cohort size: ${fmt.int(A.n)} patients and ${fmt.int(A.deaths)} deaths. The report displays intervals calculated from these records and the selected resampling design.`);
+  return notes.map(text => note(text));
 }
 
 function mixTable(res, A) {
@@ -72,7 +77,7 @@ function mixTable(res, A) {
 }
 
 function verdictTable(vc) {
-  return table(['Evidence behind each patient\'s profile', 'Patients', 'Share'], vc.map(v => [`${v.label.charAt(0)}${v.label.slice(1).toLowerCase()}: ${VERDICT_NOTE[v.label]}`, fmt.int(v.n), fmt.pct(v.share, 0)]), { caption: 'Evidence verdicts of the profiles in your file', left: [0] });
+  return table(['Profile evidence band', 'Patients', 'Share'], vc.map(v => [`${VERDICT_LABEL[v.label]}: ${VERDICT_NOTE[v.label]}`, fmt.int(v.n), fmt.pct(v.share, 0)]), { caption: 'Profile evidence bands in your file', left: [0] });
 }
 
 function rankingFigure(res, A) {
@@ -154,11 +159,11 @@ function ruleRows(res, A) {
 
 function ruleTable(rr) {
   const rows = rr.flatMap(r => [r.cells('Model as published', r.base), ...(r.local ? [r.cells('With the local factor', r.local)] : [])]);
-  return table(['Target', 'Threshold', 'Version', 'Reassured', 'Observed 3-year mortality', 'Upper 95% bound', 'Result'], rows, { caption: 'Safe-to-reassure rule applied to your patients', left: [2, 6] });
+  return table(['Target mortality', 'Risk threshold', 'Prediction version', 'Patients below threshold', 'Observed 3-year mortality', 'Upper 95% bound', 'Target status'], rows, { caption: 'Target-risk threshold applied to your patients', left: [2, 6] });
 }
 
 // ---------- downloads ----------
-function reportText(name, rep, A, res, model, vc, rr, mixRows) {
+function reportText(name, rep, A, res, model, vc, rr, mixRows, runManifest = null) {
   const L = [];
   const k = A.kappa, c = A.cal[36];
   L.push('# GDC Lens: local check of a breast-cancer survival model', '', 'Research use only. Not a medical device. Not for decisions about individual patients.', '');
@@ -179,29 +184,39 @@ function reportText(name, rep, A, res, model, vc, rr, mixRows) {
   L.push('');
   if (A.bins) L.push('## Calibration groups', ...A.bins.map((b, i) => `- Group ${i + 1}: ${fmt.int(b.n)} patients, predicted ${fmt.pct(b.pred, 1)}, observed ${fmt.pct(b.obs, 1)} (${fmt.pct(b.lo, 1)} to ${fmt.pct(b.hi, 1)})`), '');
   if (A.ok[36]) {
-    L.push('## Safe-to-reassure rule');
-    rr.forEach(r => [['model as published', r.base], ['with the local factor', r.local]].forEach(([label, x]) => { if (x) L.push(`- Target ${fmt.pct(+r.a, 1)}, threshold ${fmt.pct(r.lam, 1)}, ${label}: ${fmt.int(x.n)} reassured, observed ${x.n >= 5 ? fmt.pct(x.est, 1) : 'n/a'}, ${ruleStatus(x, +r.a)}`); }));
+    L.push('## Target-risk threshold analysis');
+    rr.forEach(r => [['model as published', r.base], ['with the local factor', r.local]].forEach(([label, x]) => { if (x) L.push(`- Target ${fmt.pct(+r.a, 1)}, threshold ${fmt.pct(r.lam, 1)}, ${label}: ${fmt.int(x.n)} below-threshold group, observed ${x.n >= 5 ? fmt.pct(x.est, 1) : 'n/a'}, ${ruleStatus(x, +r.a)}`); }));
     L.push('');
   }
   if (vc) L.push('## Evidence behind the profiles', ...vc.map(v => `- ${v.label}: ${fmt.int(v.n)} patients (${fmt.pct(v.share, 0)})`), '');
-  L.push('Computed in the browser; no patient data left the computer. Methods: see the Methods page and docs/METHODS.md in the repository.');
+  if (runManifest) {
+    L.push('', '## Reproducibility manifest',
+      '- Schema: ' + runManifest.schema,
+      '- Input SHA-256: ' + (runManifest.source.sha256 || 'Unavailable in this browser'),
+      '- Input bytes: ' + (runManifest.source.byte_length ?? 'n/a'),
+      '- Application version: ' + runManifest.software.app_version,
+      '- Git commit: ' + (runManifest.software.git_commit || 'Unavailable in this build'),
+      '- Model identifier: ' + (runManifest.model.identifier || 'GDC Lens bundled model'),
+      '', '```json', JSON.stringify(runManifest, null, 2), '```');
+  }
+  L.push('Computed in the browser; no patient data left the computer. Methods: see the Methods page of GDC Lens.');
   return L.join('\n');
 }
 
 function predictionsCsv(pts, A, grid, rr) {
   const lam = rr[0].lam;
-  const head = ['row', 'age', 'pT', 'pN', 'ER', 'PR', 'HER2', 'time_months', 'event', 'risk_3y', 'risk_5y', 'risk_10y', 'risk_3y_local', 'risk_5y_local', 'risk_10y_local', ...(grid ? ['evidence'] : []), 'reassured_5pct', 'reassured_5pct_local'];
+  const head = ['row', 'age', 'pT', 'pN', 'ER', 'PR', 'HER2', 'time_months', 'event', 'risk_3y', 'risk_5y', 'risk_10y', 'risk_3y_local', 'risk_5y_local', 'risk_10y_local', ...(grid ? ['evidence'] : []), 'below_5pct_target', 'below_5pct_target_local'];
   const f = v => v.toFixed(4);
   const lines = [head.join(',')];
   pts.forEach((p, i) => {
     lines.push([p.row, p.age.toFixed(1), p.T, p.N, p.ER, p.PR, p.HER2, p.time.toFixed(2), p.event, f(A.risk[36][i]), f(A.risk[60][i]), f(A.risk[120][i]), f(A.local[36][i]), f(A.local[60][i]), f(A.local[120][i]),
-      ...(grid ? [grid.verdict_labels[grid.verdict[gridIndex(p)]]] : []), A.risk[36][i] <= lam ? 'yes' : 'no', A.local[36][i] <= lam ? 'yes' : 'no'].join(','));
+      ...(grid ? [VERDICT_LABEL[grid.verdict_labels[grid.verdict[gridIndex(p)]]] || grid.verdict_labels[grid.verdict[gridIndex(p)]]] : []), A.risk[36][i] <= lam ? 'yes' : 'no', A.local[36][i] <= lam ? 'yes' : 'no'].join(','));
   });
   return lines.join('\n');
 }
 
 // ---------- page ----------
-export async function render(root) {
+export async function render(root, ctx) {
   const [res, model] = await Promise.all([loadResults(), loadModel()]);
   const status = h('div', { class: 'stack', 'aria-live': 'polite' });
   const out = h('div', { class: 'stack' });
@@ -222,21 +237,77 @@ export async function render(root) {
   drop.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) readFile(f); });
 
   async function readFile(file) {
-    if (file.size > MAX_BYTES) { clear(status); status.append(note('That file is larger than 40 MB. Remove the columns the model does not use and try again.', 'warn')); return; }
-    run(await file.text(), file.name);
+    // No arbitrary application-level upload ceiling; the browser/device memory budget still applies.
+    try {
+      const bytes = await file.arrayBuffer();
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      await run(text, file.name, bytes);
+    } catch (error) { clear(status); status.append(note('The selected file could not be read as UTF-8: ' + String(error.message || error), 'warn')); }
   }
   async function useDemo() {
-    try { const r = await fetch(demoUrl()); if (!r.ok) throw new Error(String(r.status)); run(await r.text(), 'demo_hospital.csv (synthetic)'); } catch (e) { clear(status); status.append(note(`Could not load the example file (${e.message}).`, 'warn')); }
+    try {
+      const r = await fetch(demoUrl()); if (!r.ok) throw new Error(String(r.status));
+      const bytes = await r.arrayBuffer();
+      await run(new TextDecoder('utf-8', { fatal: true }).decode(bytes), 'demo_hospital.csv (synthetic)', bytes);
+    } catch (e) { clear(status); status.append(note(`Could not load the example file (${e.message}).`)); }
   }
-  const remove = () => { token++; clear(status); clear(out); };
+  const demoText = async () => {
+    const r = await fetch(demoUrl()); if (!r.ok) throw new Error(String(r.status));
+    return r.text();
+  };
+  async function useVariant(kind, label) {
+    try { await run(hospitalVariant(await demoText(), kind), label + ' (synthetic)'); }
+    catch (e) { clear(status); status.append(note(`Could not load the example (${e.message}).`, 'warn')); }
+  }
+  const examples = starter({
+    id: 'hospital-starter', lede: 'Each tap runs the full check. Everything here is synthetic.',
+    options: [
+      { icon: 'hospital', title: 'Whole sample hospital', text: '1,500 patients: ranking, calibration, correction, downloads.', go: 'Tap to run', onTap: () => useDemo() },
+      { icon: 'people', title: 'Small clinic', text: '220 patients. Watch the intervals widen.', go: 'Tap to run', onTap: () => useVariant('small', 'Small clinic') },
+      { icon: 'pulse', title: 'Short follow-up', text: 'Nobody followed past 30 months. See what can still be judged.', go: 'Tap to run', onTap: () => useVariant('short', 'Short follow-up') },
+      { icon: 'tag', title: 'File with a mistake', text: 'The outcome column is missing. See how the check catches it.', go: 'Tap to see', onTap: () => useVariant('broken', 'File with a mistake') },
+    ],
+    raw: demoText, rawName: 'gdc_lens_example_hospital.csv',
+    onPaste: text => run(text, 'Pasted rows'),
+  });
+  const remove = () => { token++; clear(status); clear(out); removePortfolioResult('hospital'); };
 
-  async function run(text, name) {
+  async function run(text, name, sourceBytes = null) {
     const me = ++token;
-    clear(status); clear(out);
-    const { patients, report } = readPatients(parseCsv(text));
+    clear(status); clear(out); removePortfolioResult('hospital');
+    let parsed, intake;
+    try {
+      parsed = parseCsv(text);
+      const map = mapColumns(parsed.header);
+      const timeIndex = map.time ?? map.timeDays ?? map.timeYears;
+      const timeColumn = Number.isInteger(timeIndex) ? parsed.header[timeIndex] : null;
+      const eventColumn = Number.isInteger(map.event) ? parsed.header[map.event] : null;
+      const intakeRows = parsed.rows.map(values => Object.fromEntries(parsed.header.map((key, index) => [key, values[index] ?? ''])));
+      intake = sharedCsvPreflight(intakeRows, {
+        profile: 'hospital', timeCol: timeColumn, eventCol: eventColumn,
+        timeUnit: map.timeDays != null ? 'days' : map.timeYears != null ? 'years' : 'months', horizon: 36,
+      });
+    } catch (error) {
+      status.append(note('The selected file could not be parsed: ' + String(error.message || error), 'warn'));
+      return;
+    }
+    const { patients, report } = readPatients(parsed);
+    const runManifest = createRunManifest({
+      route: 'hospital', engine: 'browser-local Hospital transport check',
+      sourceKind: name.includes('(synthetic)') ? 'built-in synthetic patient-level CSV' : 'user-uploaded patient-level CSV',
+      sourceBytes: sourceBytes?.byteLength ?? new TextEncoder().encode(text).byteLength, sourceRows: report.read, sourceSha256: await sha256Text(sourceBytes || text),
+      modelIdentifier: 'GDC Lens clinical Cox model ' + String(model.version || 'bundled'),
+      configuration: {
+        time_horizon_months: 36, resampling_replicates: 200,
+        input_mapping: Object.fromEntries((report.mapping || []).map(item => [item.field, item.column])),
+        analysis: 'site-level transport, Uno concordance, Kaplan-Meier calibration, cross-fitted local factor',
+      },
+    });
+    status.append(preflightPanel(intake, 'hospital-shared-preflight'));
     status.append(readingReport(name, report));
-    if (report.error) return;
-    if (patients.length < 30) { status.append(note(`Only ${patients.length} usable patients. At least 30 are needed.`, 'warn')); return; }
+    reveal(status);
+    if (report.error || intake.status === 'BLOCKED') return;
+    if (patients.length < 30) status.append(note(`Only ${patients.length} usable patients are present. The page still shows available descriptive information; estimates and resampling may be unstable or non-estimable.`, 'warn'));
     const grid = await loadGrid().catch(() => null);
     if (me !== token) return;
     const A = analyse(model, patients);
@@ -249,22 +320,22 @@ export async function render(root) {
     const dlReport = h('button', { class: 'btn primary', type: 'button', text: 'Download the report', disabled: true });
     const dlCsv = h('button', { class: 'btn', type: 'button', text: 'Download predictions (CSV)', disabled: true });
     const mixRows = MIX.map(([k, label, f]) => { const vals = res.cohorts.map(c => c[k]), lo = Math.min(...vals), hi = Math.max(...vals), v = A.mix[k]; return [label, f(v), `${f(lo)} to ${f(hi)}`, v < lo ? 'below range' : v > hi ? 'above range' : 'within range']; });
-    dlReport.addEventListener('click', () => download('gdc_lens_local_check.md', reportText(name, report, A, res, model, vc, rr, mixRows), 'text/plain;charset=utf-8'));
+    dlReport.addEventListener('click', () => download('gdc_lens_local_check.md', reportText(name, report, A, res, model, vc, rr, mixRows, runManifest), 'text/plain;charset=utf-8'));
     dlCsv.addEventListener('click', () => download('gdc_lens_predictions.csv', predictionsCsv(patients, A, grid, rr), 'text/csv;charset=utf-8'));
 
     out.append(
       section('patients', 'Your patients', 'Who is in the file, how long they were followed, and how they compare with the six sites the model was built from.',
-        tiles(A, report), ...warnings(A),
+        tiles(A, report), ...profileEvidenceNotes(A),
         h('div', { class: 'cols-2' }, mixTable(res, A), vc ? verdictTable(vc) : null)),
       section('ranking', 'Does the ranking hold up?', 'Uno C asks whether patients who died earlier were given higher risks. It does not depend on the level of risk, so it is expected to transport.', rankHost),
       section('level', 'Does the level of risk hold up?', 'Observed over expected deaths at 3 years. This is the part that moved between sites.',
-        h('div', { class: 'cols-2' }, A.bins ? calibrationFigure(A) : note('The follow-up in this file does not allow a 3-year calibration plot.', 'warn'), levelPanel(res, A))),
+        h('div', { class: 'cols-2' }, A.bins ? calibrationFigure(A) : note('A 36-month calibration plot is not available for this follow-up profile.'), levelPanel(res, A))),
       section('correction', 'After a local correction', 'One number, estimated from your own deaths, rescales the model\'s risks. Each patient is scored with a factor estimated on the other patients only (five folds), so the result is not flattered by fitting and scoring on the same data.',
-        A.cv ? correctionTable(A) : note('Cross-fitting needs at least 10 deaths and enough follow-up for a 3-year estimate.', 'warn'),
-        A.ok[36] ? h('div', { class: 'stack' }, h('h3', { text: 'Safe-to-reassure rule' }), h('p', { class: 'ink2', style: { maxWidth: '74ch' }, text: 'A patient is reassured when the predicted 3-year risk is at or below the threshold, which was chosen on the six training sites and not on your data. Within target means the upper one-sided 95% bound of the observed mortality among reassured patients is at or below the target.' }), ruleTable(rr)) : null),
+        A.cv ? correctionTable(A) : note('The local correction table requires at least 10 deaths and follow-up through 36 months; this file does not meet both display criteria.'),
+        A.ok[36] ? h('div', { class: 'stack' }, h('h3', { text: '5% target-risk threshold' }), h('p', { class: 'ink2', style: { maxWidth: '74ch' }, text: 'A patient is in the below-threshold group when predicted 3-year risk is at or below the threshold, which was chosen on the six training sites rather than your data. The target criterion is met when the upper one-sided 95% bound of observed mortality in this group is at or below the selected target.' }), ruleTable(rr)) : null),
       section('export', 'Take the results with you', 'Everything above is computed on this computer. These files are created here and are not sent anywhere.',
         h('div', { class: 'row' }, dlReport, dlCsv, h('button', { class: 'btn', type: 'button', text: 'Print or save as PDF', onclick: () => window.print() }), h('button', { class: 'btn quiet', type: 'button', text: 'Remove the data from this page', onclick: remove })),
-        h('p', { class: 'small ink2', style: { maxWidth: '74ch' }, text: 'The predictions file has one row per patient with 3, 5 and 10 year risks as published and with the local factor, the evidence verdict of the profile and whether the rule reassures the patient. The local factor is estimated on all your patients, so check it on new patients before relying on it.' })));
+        h('p', { class: 'small ink2', style: { maxWidth: '74ch' }, text: 'The predictions file has one row per patient with 3, 5 and 10 year risks as published and with the local factor, the profile evidence band and whether the patient is below the selected risk threshold. The report includes cross-fitted evaluation of the local factor within this dataset; an independent cohort provides the next transportability check.' })));
 
     bootstrapUno(A.time, A.event, A.lp, A.tau, { onProgress: p => { bar.style.width = `${Math.round(p * 100)}%`; } }).then(({ sd }) => {
       if (me !== token) return;
@@ -272,12 +343,24 @@ export async function render(root) {
       clear(rankHost);
       rankHost.append(rankingFigure(res, A));
       dlReport.disabled = false; dlCsv.disabled = false;
+      recordPortfolioResult({
+        id: 'hospital', route: 'hospital', title: 'Local hospital cohort check',
+        summary: { rows_read: report.read, patients_used: A.n, deaths_observed: A.deaths, median_followup_months: A.followup, known_status_fraction_36m: A.known36 },
+        metrics: { uno_c: A.c.est, uno_c_bootstrap_sd: sd, observed_mortality_36m: A.km?.[36]?.est, mean_model_risk_36m: A.meanPred?.[36] },
+        evaluation_summary:{schema:'gdclens.evaluation_summary.v1',kind:'local_cohort_transport_audit',model_identifier:'GDC Lens clinical Cox model '+String(model.version||'bundled'),population:'Locally uploaded patient-level cohort (browser-local)',endpoint:'All-cause overall survival',horizon_months:36,validation_design:'Local retrospective cohort evaluation with 200 bootstrap resamples for discrimination uncertainty',censoring_method:'Kaplan–Meier calibration and censoring-aware Uno concordance',estimates:{patients_used:A.n,deaths_observed:A.deaths,uno_c:A.c.est,uno_c_bootstrap_sd:sd,observed_mortality_36m:A.km?.[36]?.est??null,mean_model_risk_36m:A.meanPred?.[36]??null}},
+        evidence_type: 'locally analysed patient-level cohort; only aggregate summaries are retained in this tab',
+        run_manifest: runManifest,
+        notes: ['Local results are specific to the uploaded cohort and do not establish prospective performance.', 'The uploaded file and patient-level rows are not written to the portfolio report.'],
+      });
     });
   }
 
   root.append(h('div', { class: 'wrap' },
     h('div', { class: 'page-head' }, h('h1', { text: 'Check the model on your own patients' }),
       h('p', { class: 'lede', text: 'Survival models usually rank patients much the same at a new hospital but can misjudge the level of risk. Load follow-up data from your hospital to see how this model does there and to estimate the one number that corrects it. The file never leaves this browser.' })),
-    section('data', 'Your data', null, h('div', { class: 'cols-2' }, h('div', { class: 'stack' }, drop, status), formatPanel())),
-    out));
+    examples,
+    section('data', 'Your data', null, h('div', { class: 'cols-2' }, drop, formatPanel()), status),
+    out,
+    section('external-model-audit', 'Audit another AI model', 'For a model already used by your centre, upload its fixed-horizon predictions to the Fairness page for subgroup-level IPCW checks, support-based abstention and optional conformal analysis.', h('div', { class: 'row' }, h('a', { class: 'btn quiet', href: '#/fairness', text: 'Open external-model fairness audit' })))));
+  if (ctx?.params.get('demo')) ctx.onMounted(useDemo);
 }

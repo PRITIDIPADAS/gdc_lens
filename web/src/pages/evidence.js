@@ -1,7 +1,9 @@
 import { h, clear, fmt, tidy } from '../lib/dom.js';
 import { loadResults } from '../lib/data.js';
 import { figure, forest, xy, SERIES, niceTicks } from '../lib/charts.js';
-import { statusMark, table, section } from '../lib/ui.js';
+import { table, section } from '../lib/ui.js';
+import { recordPortfolioResult } from '../lib/portfolio.js';
+import { createRunManifest } from '../lib/manifest.js';
 
 const SITES = ['TCGA', 'M1', 'M2', 'M3', 'M4', 'M5'];
 const SITE_NAME = { TCGA: 'TCGA-BRCA (GDC)', M1: 'METABRIC cohort 1', M2: 'METABRIC cohort 2', M3: 'METABRIC cohort 3', M4: 'METABRIC cohort 4', M5: 'METABRIC cohort 5' };
@@ -30,9 +32,30 @@ function panels(host, w, items, drawPanel, minW = 250) {
 
 function hypotheses(res) {
   const ids = { H1: 'labels', H2: 'transport', H3: 'recal', H4: 'passport', H5: 'rule' };
-  return h('div', {}, Object.entries(res.verdicts).map(([k, v]) => h('div', { class: 'hyp' },
-    h('div', {}, h('div', { class: 'status' }, statusMark(v.status), v.status.charAt(0).toUpperCase() + v.status.slice(1)), h('div', { class: 'small muted', style: { marginTop: '4px' }, text: k })),
-    h('div', {}, h('h3', { text: v.title }), h('p', { text: tidy(v.headline) }), ids[k] !== 'labels' ? h('p', { class: 'small' }, h('a', { href: `#/evidence`, onclick: e => { e.preventDefault(); document.getElementById(ids[k])?.scrollIntoView({ behavior: 'smooth' }); }, text: 'Go to the figures' })) : h('p', { class: 'small' }, h('a', { href: '#/labels', text: 'Open the label audit' }))))));
+  const statusLabel = {
+    supported: 'Supported by this analysis',
+    'partly supported': 'Mixed evidence',
+    'not supported': 'No clear evidence',
+  };
+  const headline = (key, value) => {
+    if (key === 'H3') return 'The 100-patient local samples contained few 36-month deaths; the direction of the calibration update differed by held-out site.';
+    if (key === 'H4') return 'Outside-range versus within-range profiles differed by 2.0 percentage points in absolute calibration gap (permutation p = 0.40); near-boundary versus within-range differed by 0.5 points (p = 0.81).';
+    if (key === 'H5') return 'The 5% target was met at 5 of 6 held-out sites. A 100-patient minimum did not produce a threshold in four folds; the shipped demonstration uses the pre-specified 250-patient minimum.';
+    return tidy(value.headline);
+  };
+  const title = (key, value) => key === 'H4'
+    ? 'How profile evidence bands relate to site-level calibration'
+    : key === 'H5'
+      ? 'A 5% target-risk threshold evaluated on held-out sites'
+      : value.title;
+  return h('div', {}, Object.entries(res.verdicts).map(([key, value]) => h('div', { class: 'hyp' },
+    h('div', {}, h('div', { class: 'status' },
+      h('span', { class: 'evidence-pill', text: statusLabel[value.status] || value.status })),
+      h('div', { class: 'small muted', style: { marginTop: '4px' }, text: key })),
+    h('div', {}, h('h3', { text: title(key, value) }), h('p', { text: headline(key, value) }),
+      ids[key] !== 'labels'
+        ? h('p', { class: 'small' }, h('a', { href: '#/evidence', onclick: e => { e.preventDefault(); document.getElementById(ids[key])?.scrollIntoView({ behavior: 'smooth' }); }, text: 'Go to the figures' }))
+        : h('p', { class: 'small' }, h('a', { href: '#/labels', text: 'Open the label audit' }))))));
 }
 
 function cohortTable(res) {
@@ -135,52 +158,70 @@ function recalibration(res) {
 
 // ---------- passport (H4) ----------
 function passport(res) {
-  const col = { SHOW: 'var(--good)', 'SHOW WITH CAUTION': 'var(--warn)', ABSTAIN: 'var(--crit)' };
-  const lab = { SHOW: 'show', 'SHOW WITH CAUTION': 'caution', ABSTAIN: 'abstain' };
+  const colour = { SHOW: SERIES[0], 'SHOW WITH CAUTION': SERIES[2], ABSTAIN: SERIES[4] };
+  const label = { SHOW: 'Within range', 'SHOW WITH CAUTION': 'Near boundary', ABSTAIN: 'Outside range' };
   const rows = [];
-  for (const s of SITES) {
-    rows.push({ kind: 'head', label: SITE_NAME[s] });
-    for (const g of ['SHOW', 'SHOW WITH CAUTION', 'ABSTAIN']) {
-      const r = res.passport_groups.find(x => x.site === s && x.group === g);
-      rows.push(r ? { label: `  ${lab[g]}`, est: r.signed, lo: r.signed - 1.96 * r.se, hi: r.signed + 1.96 * r.se, color: col[g], right: `${fmt.pts(r.signed, 1)}, ${fmt.int(r.n)} patients`, tipRows: [{ value: `${fmt.pct(r.pred, 1)} predicted, ${fmt.pct(r.obs, 1)} observed`, name: '' }] } : { label: `  ${lab[g]}`, est: null, right: 'under 20 patients' });
+  for (const site of SITES) {
+    rows.push({ kind: 'head', label: SITE_NAME[site] });
+    for (const band of ['SHOW', 'SHOW WITH CAUTION', 'ABSTAIN']) {
+      const result = res.passport_groups.find(x => x.site === site && x.group === band);
+      rows.push(result
+        ? { label: '  ' + label[band], est: result.signed, lo: result.signed - 1.96 * result.se, hi: result.signed + 1.96 * result.se,
+            color: colour[band], right: `${fmt.pts(result.signed, 1)}, ${fmt.int(result.n)} patients`,
+            tipRows: [{ value: `${fmt.pct(result.pred, 1)} predicted, ${fmt.pct(result.obs, 1)} observed`, name: '' }] }
+        : { label: '  ' + label[band], est: null, right: 'fewer than 20 patients' });
     }
   }
-  const t = res.passport_tests, ab = t.ABSTAIN, ca = t['SHOW WITH CAUTION'];
-  const cn = res.canary;
+  const tests = res.passport_tests;
+  const outside = tests.ABSTAIN, near = tests['SHOW WITH CAUTION'];
+  const canary = res.canary;
   return h('div', { class: 'stack' },
     figure({
-      title: 'Predicted minus observed 3-year mortality, by verdict group',
-      legend: [{ name: 'Show', color: 'var(--good)' }, { name: 'Show with caution', color: 'var(--warn)' }, { name: 'Abstain', color: 'var(--crit)' }],
-      caption: 'Patients at each held-out site grouped by the verdict their profile received from the other sites. If the verdicts located failure, the abstain dots would sit farther from zero than the show dots. They do not, consistently.',
-      draw: (host, w) => forest(host, w, { rows, xdomain: [-0.2, 0.2], ref: 0, xlabel: 'Predicted minus observed (percentage points)', format: v => fmt.pct(v, 0), fmtEst: v => fmt.pct(v, 0), rowH: 24, labelWidth: 120, rightWidth: 210, aria: 'Calibration gap by verdict group' }),
-      table: () => ({ head: ['Site', 'Verdict', 'Patients', 'Predicted', 'Observed', 'Gap'], rows: res.passport_groups.map(r => [SITE_NAME[r.site], lab[r.group], fmt.int(r.n), fmt.pct(r.pred, 1), fmt.pct(r.obs, 1), fmt.pts(r.signed, 1)]) }),
+      title: 'Calibration gap by profile evidence band',
+      legend: [
+        { name: 'Within pre-specified range', color: colour.SHOW },
+        { name: 'Near boundary', color: colour['SHOW WITH CAUTION'] },
+        { name: 'Outside range', color: colour.ABSTAIN },
+      ],
+      caption: 'Each point is a held-out site and profile evidence band. The horizontal reference represents zero calibration gap. The comparison measures whether profile evidence bands separate calibration gaps across sites.',
+      draw: (host, w) => forest(host, w, {
+        rows, xdomain: [-0.2, 0.2], ref: 0, xlabel: 'Predicted minus observed (percentage points)',
+        format: v => fmt.pct(v, 0), fmtEst: v => fmt.pct(v, 0), rowH: 24,
+        labelWidth: 120, rightWidth: 210, aria: 'Calibration gap by profile evidence band',
+      }),
+      table: () => ({
+        head: ['Site', 'Evidence band', 'Patients', 'Predicted', 'Observed', 'Gap'],
+        rows: res.passport_groups.map(r => [SITE_NAME[r.site], label[r.group], fmt.int(r.n), fmt.pct(r.pred, 1), fmt.pct(r.obs, 1), fmt.pts(r.signed, 1)]),
+      }),
     }),
-    table(['Test', 'Observed difference', 'Mean under shuffled verdicts', 'Permutation p'], [
-      ['Abstain minus show, absolute gap', fmt.pts(ab.stat, 1), fmt.pts(ab.null_mean, 1), fmt.num(ab.p, 2)],
-      ['Caution minus show, absolute gap', fmt.pts(ca.stat, 1), fmt.pts(ca.null_mean, 1), fmt.num(ca.p, 2)]], { caption: 'Permutation tests of the verdicts' }),
-    h('p', { class: 'small ink2', text: `Shuffled-label canary: with outcomes randomly reassigned, Uno C was ${fmt.num(Math.min(...cn.map(c => c.mean)), 2)} to ${fmt.num(Math.max(...cn.map(c => c.mean)), 2)} across the six sites, as it should be (0.5 is chance), so the pipeline does not manufacture discrimination.` }));
+    table(['Comparison', 'Absolute gap difference', 'Mean under permutation', 'Permutation p'], [
+      ['Outside versus within range', fmt.pts(outside.stat, 1), fmt.pts(outside.null_mean, 1), fmt.num(outside.p, 2)],
+      ['Near boundary versus within range', fmt.pts(near.stat, 1), fmt.pts(near.null_mean, 1), fmt.num(near.p, 2)],
+    ], { caption: 'Profile evidence band comparisons' }),
+    h('p', { class: 'small ink2', text: `Shuffled-label canary: with outcomes randomly reassigned, Uno C ranged from ${fmt.num(Math.min(...canary.map(x => x.mean)), 2)} to ${fmt.num(Math.max(...canary.map(x => x.mean)), 2)} across the six sites; 0.5 is chance. This is a pipeline integrity check.` }),
+  );
 }
 
 // ---------- reassurance rule (H5) ----------
 function ruleSection(res) {
   const prim = res.rule_eval.filter(r => r.spec === 'primary' && r.update === 'none');
   const rows = SITES.map(s => prim.find(r => r.site === s)).map(r => ({
-    label: SITE_NAME[r.site], est: r.km, lo: r.deaths > 0 ? r.lo : null, hi: r.deaths > 0 ? r.hi : null, color: r.km <= 0.05 ? 'var(--good)' : 'var(--crit)',
-    right: `${fmt.pct(r.km, 1)}, ${fmt.int(r.deaths)} of ${fmt.int(r.n)}`, tipRows: [{ value: `threshold ${fmt.pct(r.lam, 1)}, ${fmt.pct(r.coverage)} of the site reassured`, name: '' }] }));
+    label: SITE_NAME[r.site], est: r.km, lo: r.deaths > 0 ? r.lo : null, hi: r.deaths > 0 ? r.hi : null, color: SERIES[0],
+    right: `${fmt.pct(r.km, 1)}, ${fmt.int(r.deaths)} of ${fmt.int(r.n)}`, tipRows: [{ value: `threshold ${fmt.pct(r.lam, 1)}, ${fmt.pct(r.coverage)} of the site below threshold`, name: '' }] }));
   const count = (spec, upd) => { const x = res.rule_eval.filter(r => r.spec === spec && r.update === upd && r.lam != null && r.km != null); return { n: x.length, ok: x.filter(r => r.km <= r.alpha).length }; };
   const lines = [['Primary: at most 5%, minimum 250 patients', 'primary'], ['Pre-specified minimum of 100 patients', 'original_min_n'], ['Sensitivity: at most 7.5%', 'sens_7.5'], ['Sensitivity: at most 10%', 'sens_10']];
   const cell = c => (c.n === 6 ? `${c.ok} of 6` : c.n ? `${c.ok} of ${c.n} (a threshold exists in ${c.n} of 6 folds)` : 'not run');
   const tb = lines.map(([name, spec]) => [name, cell(count(spec, 'none')), cell(count(spec, 'kappa100'))]);
   return h('div', { class: 'stack' },
     figure({
-      title: 'Observed 3-year mortality among reassured patients, per held-out site',
-      legend: [{ name: 'At or below 5%', color: 'var(--good)' }, { name: 'Above 5%', color: 'var(--crit)' }],
-      caption: 'At each site the threshold on predicted risk was chosen using only the other five sites. Patients at or below it are the reassured group. The line marks the 5% target. A site with no deaths among reassured patients has no interval to show.',
-      draw: (host, w) => forest(host, w, { rows, xdomain: [0, 0.14], ref: 0.05, refLabel: '5% target', xlabel: 'Observed 3-year mortality (Kaplan-Meier)', format: v => fmt.pct(v, 0), fmtEst: v => fmt.pct(v, 0), labelWidth: 170, rightWidth: 200, aria: 'Reassurance rule, observed mortality' }),
-      table: () => ({ head: ['Site', 'Threshold', 'Share reassured', 'Reassured patients', 'Deaths', 'Observed'], rows: prim.map(r => [SITE_NAME[r.site], fmt.pct(r.lam, 1), fmt.pct(r.coverage), fmt.int(r.n), fmt.int(r.deaths), fmt.pct(r.km, 1)]) }),
+      title: 'Observed 3-year mortality among patients below the selected risk threshold',
+      legend: [{ name: 'Observed mortality', color: SERIES[0] }],
+      caption: 'At each site the threshold on predicted risk was chosen using only the other five sites. Patients at or below the selected risk threshold form the comparison group. The reference line marks the 5% target. Sites with no observed events in this group have no event-risk interval.',
+      draw: (host, w) => forest(host, w, { rows, xdomain: [0, 0.14], ref: 0.05, refLabel: '5% target', xlabel: 'Observed 3-year mortality (Kaplan-Meier)', format: v => fmt.pct(v, 0), fmtEst: v => fmt.pct(v, 0), labelWidth: 170, rightWidth: 200, aria: 'Observed mortality among patients below the selected threshold' }),
+      table: () => ({ head: ['Site', 'Threshold', 'Share below threshold', 'Patients below threshold', 'Deaths', 'Observed'], rows: prim.map(r => [SITE_NAME[r.site], fmt.pct(r.lam, 1), fmt.pct(r.coverage), fmt.int(r.n), fmt.int(r.deaths), fmt.pct(r.km, 1)]) }),
     }),
-    table(['Specification', 'Sites at or below target, pooled model', 'After a local factor from 100 patients'], tb, { caption: 'Reassurance rule across specifications', left: [0] }),
-    h('p', { class: 'small ink2', text: 'The pre-specified minimum of 100 patients leaves no certifiable threshold in most folds, because 100 patients usually include enough deaths to push the upper limit above 5%. The headline uses 250 and the change is listed in the deviation log.' }));
+    table(['Specification', 'Sites at or below target, pooled model', 'After a local factor from 100 patients'], tb, { caption: 'Target-risk threshold across specifications', left: [0] }),
+    h('p', { class: 'small ink2', text: 'The 100-patient minimum did not yield a threshold in four of six folds. The primary analysis uses the 250-patient minimum recorded in the deviation log.' }));
 }
 
 // ---------- decision curve (exploratory) ----------
@@ -250,6 +291,29 @@ function exploratory(res) {
 
 export async function render(root) {
   const res = await loadResults();
+  const pooledUno = res.pooled_metrics.find(row => row.model === 'clinical' && row.horizon === 36 && row.metric === 'uno_c');
+  const heldOutSiteRows = res.site_metrics.filter(row => row.model === 'clinical' && row.horizon === 36);
+  recordPortfolioResult({
+    id:'evidence',route:'evidence',title:'Held-out site evidence analysis',
+    summary:{evaluation_sites:res.cohorts.length,site_metric_rows:heldOutSiteRows.length,pre_specified_hypotheses:Object.keys(res.verdicts || {}).length},
+    metrics:{pooled_uno_c:pooledUno?.est,pooled_uno_ci_lower:pooledUno?.lo,pooled_uno_ci_upper:pooledUno?.hi,site_prediction_interval_lower:pooledUno?.pi_lo,site_prediction_interval_upper:pooledUno?.pi_hi},
+    evaluation_summary:{schema:'gdclens.evaluation_summary.v1',kind:'held_out_site_validation',model_identifier:'GDC Lens clinical Cox model',population:'Six held-out public TCGA-BRCA / METABRIC cohorts',endpoint:'All-cause overall survival',horizon_months:36,validation_design:'Each site held out in turn; pooled across six external cohort partitions',censoring_method:'Censoring-aware Uno concordance and Kaplan–Meier calibration',estimates:{pooled_uno_c:pooledUno?.est??null,pooled_uno_ci_lower:pooledUno?.lo??null,pooled_uno_ci_upper:pooledUno?.hi??null,site_prediction_interval_lower:pooledUno?.pi_lo??null,site_prediction_interval_upper:pooledUno?.pi_hi??null,site_rows:heldOutSiteRows.length}},
+    aggregate_tables:{
+      held_out_site_discrimination:{
+        scope:'cohort_aggregate',caption:'Site-level held-out discrimination for the deployed clinical model at 36 months.',
+        columns:['site','patients','deaths','uno_c','uno_c_lower_95','uno_c_upper_95'],
+        rows:heldOutSiteRows.map(row=>[SITE_NAME[row.site]||row.site,row.n,row.deaths,row.uno_c,row.uno_c-1.96*row.uno_c_se,row.uno_c+1.96*row.uno_c_se]),
+      },
+      pooled_model_discrimination:{
+        scope:'cohort_aggregate',caption:'Pooled held-out Uno concordance and prediction intervals for models evaluated on the same retrospective cohorts.',
+        columns:['model','pooled_uno_c','lower_95','upper_95','prediction_interval_lower','prediction_interval_upper','i_squared'],
+        rows:res.pooled_metrics.filter(row=>row.horizon===36&&row.metric==='uno_c').map(row=>[MODEL_NAME[row.model]||row.model,row.est,row.lo,row.hi,row.pi_lo,row.pi_hi,row.i2]),
+      },
+    },
+    evidence_type:'precomputed held-out cohort analysis',
+    run_manifest:createRunManifest({route:'evidence',engine:'browser-rendered held-out evidence',sourceKind:'repository-held-out cohort results',sourceRows:res.cohorts.reduce((sum,item)=>sum+(item.n||0),0),modelIdentifier:'GDC Lens clinical Cox model',configuration:{model:'clinical',horizon_months:36,held_out_sites:res.cohorts.length,pooled_metric:'Uno concordance'}}),
+    notes:['Discrimination and calibration are separate: a pooled Uno C does not establish transportable absolute risk.'],
+  });
   root.append(h('div', { class: 'wrap' },
     h('div', { class: 'page-head' }, h('h1', { text: 'What the evidence shows' }),
       h('p', { class: 'lede', text: 'One model, six sites. Each site is held out in turn: the model is fitted on the other five and scored on the one it never saw. Five hypotheses were written down before any of these results existed, and each is reported below whichever way it came out.' })),
@@ -258,8 +322,8 @@ export async function render(root) {
     section('transport', 'Ranking patients transports', 'Held-out discrimination is similar at every site and does not need the flexible learners.', discrimination(res)),
     section('calibration', 'The level of risk does not transport', 'The same model predicts about twice the observed deaths in TCGA and too few in two METABRIC cohorts.', calibration(res)),
     section('recal', 'One local factor helps only where it is needed', 'Re-estimating a single factor from a hospital’s own follow-up reduced error in the two sites where the model was off, and added noise in the sites where it was already close.', recalibration(res)),
-    section('passport', 'The evidence checks describe support, not accuracy', 'The checks tell a reader how much evidence exists for a profile. In held-out sites they did not separate well-calibrated profiles from badly calibrated ones.', passport(res)),
-    section('rule', 'A reassurance threshold chosen elsewhere', 'A threshold on predicted risk, chosen without the held-out site, kept the observed 3-year mortality of reassured patients at or below 5% in five of six sites. These are point estimates: intervals reach above 5% wherever few patients were reassured.', ruleSection(res)),
+    section('passport', 'Profile evidence bands and site calibration', 'This analysis compares calibration gaps across profiles grouped by their pre-specified evidence indicators. The band labels and permutation comparisons are shown with the site-level estimates.', passport(res)),
+    section('rule', 'The 5% target-risk threshold across held-out sites', 'The threshold is selected using the other five sites and evaluated on the held-out site. The chart shows observed mortality among patients whose predicted risk is at or below that threshold.', ruleSection(res)),
     section('decision', 'Decision curves', 'Exploratory.', decision(res)),
     section('exploratory', 'Exploratory checks', 'None of these changes the deployed model. They are here so the limits are visible.', exploratory(res))));
 }

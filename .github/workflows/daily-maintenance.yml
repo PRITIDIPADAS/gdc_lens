@@ -405,3 +405,11 @@ jobs:
             await github.rest.pulls.createReview({
               owner, repo, pull_number: pr.number, event: 'COMMENT', body,
             });
+
+  pull-request-event-guard:
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Register pull-request-target event
+        run: echo "Pull request event received; external-contributor review remains separately gated."

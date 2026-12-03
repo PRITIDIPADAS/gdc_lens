@@ -1,5 +1,5 @@
 // Shared interface pieces: status glyphs, segmented controls, hypothesis status marks.
-import { h, svg } from './dom.js';
+import { h, svg, debounce, registerPageCleanup } from './dom.js';
 
 const KEYS = { G: 'good', A: 'caution', R: 'fail' };
 export function light(kind, size = 22) {
@@ -52,9 +52,14 @@ export function scrollable(wrap, label) {
     else { wrap.removeAttribute('tabindex'); wrap.removeAttribute('role'); wrap.removeAttribute('aria-label'); }
   };
   if (typeof ResizeObserver === 'function') {
-    const ro = new ResizeObserver(check);
+    const checkLater = debounce(check, 60);
+    const ro = new ResizeObserver(checkLater);
     ro.observe(wrap);
     if (wrap.firstElementChild) ro.observe(wrap.firstElementChild);
+    registerPageCleanup(() => {
+      ro.disconnect();
+      checkLater.cancel();
+    }, wrap);
   }
   check();
   return wrap;
@@ -68,3 +73,28 @@ export function table(head, rows, opts = {}) {
 }
 
 export const section = (id, title, lede, ...kids) => h('section', { class: 'section', id }, h('div', { class: 'section-head' }, h('h2', { text: title }), lede ? h('p', { text: lede }) : null), ...kids);
+
+export function preflightPanel(result, id = 'shared-csv-preflight') {
+  const s = result?.summary || {};
+  const status = result?.status || 'NOT RUN';
+  const metrics = h('div', { class: 'metric-grid' },
+    h('div', { class: 'metric' }, h('span', { text: 'Rows' }), h('b', { text: fmtInt(s.rows) })),
+    h('div', { class: 'metric' }, h('span', { text: 'Usable time/status' }), h('b', { text: fmtInt(s.usable_time_event_rows) })),
+    h('div', { class: 'metric' }, h('span', { text: 'Known at horizon' }), h('b', { text: fmtInt(s.known_horizon_status) })),
+    h('div', { class: 'metric' }, h('span', { text: 'Early censored' }), h('b', { text: fmtInt(s.early_censored) })),
+    h('div', { class: 'metric' }, h('span', { text: 'Centres' }), h('b', { text: s.centres == null ? 'Not mapped' : fmtInt(s.centres) })),
+    h('div', { class: 'metric' }, h('span', { text: 'Exact duplicates' }), h('b', { text: fmtInt(s.exact_duplicate_rows) })),
+  );
+  const messages = (result?.errors || []).map(message => note(message, 'warn'))
+    .concat((result?.warnings || []).map(message => note(message)));
+  const dictionary = h('details', { class: 'adv' },
+    h('summary', { text: 'Column map and data dictionary' }),
+    table(['Field', 'Source column', 'Missing rows'],
+      (result?.data_dictionary || []).map(item => [item.field, item.column, fmtInt(item.missing)]),
+      { caption: 'Shared CSV column map', left: [0,1] }));
+  return section(id, 'Shared data preflight', status + ' · ' + (result?.time_unit || 'time unit unresolved') + ' · ' + fmtInt(s.rows) + ' input rows. No patient-level rows are copied into the portfolio report.',
+    metrics, ...messages, dictionary);
+}
+function fmtInt(value) {
+  return Number.isFinite(Number(value)) ? Math.round(Number(value)).toLocaleString('en-US') : 'n/a';
+}
