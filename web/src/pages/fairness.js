@@ -68,14 +68,14 @@ export async function render(root){
       h('div',{class:'panel stack'},
         h('label',{class:'field'},h('span',{text:'Training-reference CSV'}),h('input',{id:'f-reference',type:'file',accept:'.csv,text/csv',onchange:async e=>{try{const f=e.target.files[0];if(f){reference=parseCsv(await f.text());status.textContent='Loaded '+fmt.int(reference.length)+' reference profiles.';}}catch(err){reference=null;status.textContent=String(err.message||err);}}})),
         note('Mixed-kernel density is a low-support diagnostic calibrated on leave-one-out training scores, not proof of out-of-distribution safety.','warn'))),
-    h('div',{id:'fairness-results'}),
+    h('div',{id:'fairness-output'}),
     section('fairness-limits','Interpretation and limits','',
       h('ul',{},h('li',{text:'Censored before horizon is never treated as a non-event. IPCW requires independent censoring within subgroup.'}),
         h('li',{text:'Cluster bootstrap resamples entire centres. Fewer than eight independent centres results in abstention from confidence intervals.'}),
         h('li',{text:'A user declaration of held-out centres is not independently verified and is not itself LOCO validation.'}),
         h('li',{text:'Conformal prediction gives marginal horizon-level prediction-set coverage under exchangeability, not subgroup-conditional coverage.'}),
         h('li',{text:'Density flags are based on the supplied training reference and cannot establish clinical safety.'}))));
-  const load=wrap.querySelector('#fairness-load'),status=wrap.querySelector('#fairness-status'),results=wrap.querySelector('#fairness-results');
+  const load=wrap.querySelector('#fairness-load'),status=wrap.querySelector('#fairness-status'),results=wrap.querySelector('#fairness-output');
   function defaults(){const keys=Object.keys(rows[0]||{}),choose=(a,d)=>a.find(x=>keys.includes(x))||d;wrap.querySelector('#f-risk').value=choose(['risk_36m','risk','predicted_risk'],'risk_36m');wrap.querySelector('#f-time').value=choose(['time_months','time'],'time_months');wrap.querySelector('#f-event').value=choose(['event','outcome'],'event');wrap.querySelector('#f-group').value=choose(['ER','age_band','stage','site'],'ER');wrap.querySelector('#f-cluster').value=choose(['site','centre','center','hospital'],'site');}
   root.append(wrap);
 }
