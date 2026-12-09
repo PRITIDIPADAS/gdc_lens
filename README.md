@@ -11,7 +11,7 @@ GDC Lens answers with open data: TCGA-BRCA from the NCI Genomic Data Commons and
 | Page | What it does |
 | :--- | :--- |
 | Overview | Judge-facing summary of the study question, held-out evidence, site calibration spread, censoring example, research boundaries and direct links to every tool. |
-| Predict | Risk of death by 3, 5 and 10 years from age, pT, pN, ER, PR and HER2, with the exact model contribution of each feature, a bootstrap-refit range and five profile evidence indicators. |
+| Predict | Risk of death by 3, 5 and 10 years from age, pT, pN, ER, PR and HER2, with the exact model contribution of each feature, a bootstrap-refit range, five profile evidence indicators, one-variable scenarios, a temporary side-by-side profile A/B comparison and an explicit explanation-sheet CSV export. |
 | Evidence | Held-out performance at each of the six sites, pooled with a prediction interval, with calibration and decision curves. |
 | Label audit | What treating censored patients as survivors, or dropping them, does to mortality estimates. Includes a simulation that runs in the tab. |
 | Hospital | Load a CSV of a centre's own patients and get the same checks, a local correction, and a report. The file never leaves the browser. An example file is built in. |
