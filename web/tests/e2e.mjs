@@ -749,6 +749,96 @@ await test('rapid route changes never mount a stale asynchronous page', async pa
   assert.equal(await page.locator('#main').getAttribute('aria-busy'), null, 'the active page finishes loading');
 });
 
+await test('responsive geometry: no visible text collisions or control overlap across all routes', async page => {
+  const routes = ['overview', 'predict', 'evidence', 'labels', 'hospital', 'fairness', 'research', 'live', 'methods'];
+  const sizes = [
+    { width: 1280, height: 900 },
+    { width: 960, height: 900 },
+    { width: 760, height: 900 },
+    { width: 600, height: 844 },
+    { width: 420, height: 844 },
+    { width: 390, height: 844 },
+    { width: 360, height: 800 },
+  ];
+
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    for (const route of routes) {
+      await go(page, route);
+      await page.evaluate(() => document.fonts?.ready?.then(() => true));
+      await page.waitForTimeout(80);
+      const geometry = await page.evaluate(() => {
+        const intersects = (a, b, tolerance = 1) => {
+          const x = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          return x > tolerance && y > tolerance;
+        };
+        const overlaps = [];
+        const root = document.querySelector('#main');
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        const fragments = [];
+        let node;
+        while ((node = walker.nextNode())) {
+          if (!node.textContent.trim()) continue;
+          const parent = node.parentElement;
+          if (!parent || parent.closest('svg, .tip, [hidden], .visually-hidden, script, style')) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          for (const rect of range.getClientRects()) {
+            if (rect.width < 2 || rect.height < 2) continue;
+            fragments.push({ parent, text: node.textContent.trim().replace(/\\s+/g, ' ').slice(0, 48), rect: {
+              left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom
+            } });
+          }
+        }
+        for (let i = 0; i < fragments.length; i++) {
+          for (let j = i + 1; j < fragments.length; j++) {
+            const a = fragments[i], b = fragments[j];
+            if (a.parent === b.parent || a.parent.contains(b.parent) || b.parent.contains(a.parent)) continue;
+            if (intersects(a.rect, b.rect, 2)) {
+              overlaps.push({ a: a.text, b: b.text, at: [Math.round(a.rect.left), Math.round(a.rect.top)] });
+              if (overlaps.length >= 12) break;
+            }
+          }
+          if (overlaps.length >= 12) break;
+        }
+        const rect = el => {
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { left:r.left, right:r.right, top:r.top, bottom:r.bottom, width:r.width, height:r.height };
+        };
+        const brand = rect(document.querySelector('.brand'));
+        const tools = rect(document.querySelector('.tools'));
+        const number = rect(document.querySelector('.num-row input[type="number"]'));
+        const range = rect(document.querySelector('.num-row input[type="range"]'));
+        const headerOverlap = brand && tools && intersects(brand, tools, 1);
+        const numberRangeOverlap = number && range && intersects(number, range, 1);
+        const segments = [...document.querySelectorAll('.seg')].map(seg => {
+          const box = seg.getBoundingClientRect();
+          const buttons = [...seg.querySelectorAll('button')].map(rect);
+          return buttons.some(b => !b || b.left < box.left - 1 || b.right > box.right + 1 || b.top < box.top - 1 || b.bottom > box.bottom + 1) ||
+            buttons.some((a,i) => buttons.slice(i+1).some(b => intersects(a,b,1)));
+        });
+        return {
+          pageWidth: document.documentElement.scrollWidth,
+          viewportWidth: innerWidth,
+          textOverlaps: overlaps,
+          headerOverlap,
+          numberRangeOverlap,
+          brokenSegments: segments.filter(Boolean).length,
+        };
+      });
+      assert.ok(geometry.pageWidth <= geometry.viewportWidth + 1,
+        `${route} at ${size.width}px has horizontal page overflow: ${geometry.pageWidth - geometry.viewportWidth}px`);
+      assert.equal(geometry.headerOverlap, false, `${route} at ${size.width}px: brand and utility controls collide`);
+      assert.equal(geometry.numberRangeOverlap, false, `${route} at ${size.width}px: age field and slider collide`);
+      assert.equal(geometry.brokenSegments, 0, `${route} at ${size.width}px: segmented controls overflow or overlap`);
+      assert.deepEqual(geometry.textOverlaps, [],
+        `${route} at ${size.width}px has overlapping visible text: ${JSON.stringify(geometry.textOverlaps)}`);
+    }
+  }
+});
+
 await test('phone width: no sideways scrolling on any page', async (page, ctx) => {
   await page.setViewportSize({ width: 390, height: 800 });
   for (const r of ['overview', 'predict', 'evidence', 'labels', 'hospital', 'fairness', 'research', 'live', 'methods']) {
