@@ -523,20 +523,22 @@ export function deterministicTransportStress({n=1000,replicates=50,horizon=36,se
     ],
   };
 }
-export function buildResearchReport({preflight,provenance,competingRisks,conformal,fairness,stress,configuration}) {
+export function buildResearchReport({preflight,provenance,competingRisks,causeSpecificCox,conformal,fairness,stress,configuration}) {
   return {
-    schema:'gdclens.research_report.v2',
+    schema:'gdclens.research_report.v3',
     generated_at:new Date().toISOString(),
     configuration:{...configuration},
     preflight:{status:preflight.status,errors:preflight.errors,warnings:preflight.warnings,mapping:preflight.mapping,time_unit:preflight.time_unit,summary:preflight.summary,data_dictionary:preflight.data_dictionary},
     provenance,
     metric_definitions:{
       competing_risks:'Aalen-Johansen cumulative incidence',
+      cause_specific_cox:'Breslow-tie cause-specific Cox proportional hazards; competing events censored at occurrence',
       survival_conformal:'Focused general-right-censoring calibration of supplied lower bounds',
       subgroup_fairness:'IPCW fixed-horizon sensitivity, specificity, PPV, NPV and net benefit',
       transport_stress:'Deterministic synthetic known-truth Monte Carlo summaries',
     },
     competing_risks:competingRisks||null,
+    cause_specific_cox:causeSpecificCox||null,
     censoring_aware_conformal:conformal||null,
     subgroup_fairness:fairness||null,
     transport_stress:stress||null,
