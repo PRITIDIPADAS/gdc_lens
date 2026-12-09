@@ -14,7 +14,7 @@ function cleanValue(value, depth = 0) {
   if (typeof value === 'object') {
     const output = {};
     for (const [key, child] of Object.entries(value)) {
-      const policyAttestation = new Set(['patient_level_rows_exported','patient_rows_exported','patient_identifiers_exported','direct_identifier_values_exported','source_patient_files_embedded','patient_input_values_saved']).has(key);
+      const policyAttestation = new Set(['patient_level_rows_exported','patient_rows_exported','patient_identifiers_exported','direct_identifier_values_exported','source_patient_files_embedded','patient_input_values_saved','exact_predictor_profile_inputs_stored','exact_predictor_profile_inputs_exported']).has(key);
       const aggregateCount = typeof child === 'number' && /^(patient_count|row_count|record_count|n_rows|n_records|sample_size|patients_(analysed|analyzed|used|observed)|rows_(read|analysed|analyzed|used|observed)|records_(read|analysed|analyzed|used|observed))$/i.test(key);
       const sensitive = /(patient[_-]?(id|name|email)|subject|direct_identifier|email|phone|address|birth|dob|mrn|passport|national_id|raw|source_file|file_name|uploaded_file|prediction_rows|patient_rows|patient_records|profile_inputs|(^|_)(record|records|row|rows|prediction|predictions|profile|profiles)(_|$))/i.test(key);
       if (sensitive && !policyAttestation && !aggregateCount) continue;
@@ -105,7 +105,10 @@ export function portfolioReportHtml(report) {
     const fields = Object.entries(item.summary || {}).concat(Object.entries(item.metrics || {}))
       .map(([key,value]) => '<tr><th>' + esc(key.replaceAll('_',' ')) + '</th><td>' + esc(value) + '</td></tr>').join('');
     const notes = (item.notes || []).map(note => '<li>' + esc(note) + '</li>').join('');
-    return '<section><h2>' + esc(item.title) + '</h2><p>' + esc(item.route) + ' · ' + esc(item.recorded_at) + '</p><table>' + fields + '</table><ul>' + notes + '</ul></section>';
+    const manifest = item.run_manifest
+      ? '<details><summary>Standard run manifest</summary><pre>' + esc(JSON.stringify(item.run_manifest,null,2)) + '</pre></details>'
+      : '<p>No standard run manifest was captured for this section.</p>';
+    return '<section><h2>' + esc(item.title) + '</h2><p>' + esc(item.route) + ' · ' + esc(item.recorded_at) + '</p><table>' + fields + '</table><ul>' + notes + '</ul>' + manifest + '</section>';
   }).join('');
   return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GDC Lens portfolio report</title><style>body{font:15px/1.55 system-ui;max-width:960px;margin:40px auto;padding:0 24px;color:#202922}h1,h2{line-height:1.2}section{break-inside:avoid;margin:28px 0}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px;border-bottom:1px solid #d7dcd2}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><h1>GDC Lens cross-page research report</h1><p>Generated ' + esc(report.generated_at) + '</p><p>App version ' + esc(report.software.app_version) + ' · Git commit ' + esc(report.software.git_commit || 'not supplied') + '</p>' + sections + '<h2>Evidence gaps and external gates</h2><ul>' + report.evidence_gaps.map(item => '<li>' + esc(item) + '</li>').join('') + '</ul><p>Patient-level rows and direct identifiers are excluded. Report entries are aggregate summaries from this browser session only.</p></html>';
 }
@@ -116,6 +119,22 @@ export function portfolioReportCsv(report) {
     for (const [field,value] of Object.entries(item.summary || {}).concat(Object.entries(item.metrics || {}))) {
       if (value == null || typeof value === 'object') continue;
       rows.push([item.title,item.route,item.recorded_at,field,value]);
+    }
+    const manifest = item.run_manifest;
+    if (manifest) {
+      const fields = {
+        manifest_schema: manifest.schema,
+        app_version: manifest.software?.app_version,
+        git_commit: manifest.software?.git_commit,
+        source_kind: manifest.source?.kind,
+        source_byte_length: manifest.source?.byte_length,
+        source_row_count: manifest.source?.row_count,
+        source_sha256: manifest.source?.sha256,
+        model_identifier: manifest.model?.identifier,
+        patient_level_rows_exported: manifest.privacy?.patient_level_rows_exported,
+        exact_predictor_profile_inputs_stored: manifest.privacy?.exact_predictor_profile_inputs_stored,
+      };
+      for (const [field,value] of Object.entries(fields)) if (value != null) rows.push([item.title,item.route,item.recorded_at,'manifest_'+field,value]);
     }
   }
   return rows.map(row => row.map(value => '"' + String(value ?? '').replaceAll('"','""') + '"').join(',')).join('\n');
