@@ -27,7 +27,7 @@ Six sites: 2,811 patients, 1,175 deaths. Full tables are in [docs/RESULTS.md](do
 - **Censored is not alive.** In TCGA, where median follow-up is 30 months and 56% of patients have no known 3-year status, counting them as survivors gives 3.8% 3-year mortality against 6.1% by Kaplan-Meier. Dropping them gives 8.6%.
 - **A one-number local correction is not free.** Rescaling the baseline hazard from 100 local patients reduced the 3-year error at 2 of 6 sites and increased it at 4 where the model was already close.
 - **Profile evidence and model calibration answer different questions.** The pre-specified profile indicators did not significantly distinguish calibration error across held-out sites (difference 2.0 points, permutation p = 0.40); the interface therefore presents both the profile indicators and site-level calibration.
-- **A reassurance threshold chosen on other sites held.** Observed 3-year mortality among reassured patients was at or below 5% at 5 of 6 held-out sites.
+- **The 5% target-risk threshold was evaluated on other sites.** Observed 3-year mortality among patients below the selected threshold was at or below 5% at 5 of 6 held-out sites.
 - **The small Cox model is competitive for ranking.** A random survival forest and gradient-boosted survival model did not beat it on Uno C; the forest has the better Brier skill.
 
 Pre-specified hypotheses, effect estimates and uncertainty are retained, including analyses that did not meet their criteria. Each hypothesis and its criterion were fixed in [docs/ANALYSIS_PLAN.md](docs/ANALYSIS_PLAN.md) before any cross-site model was fitted, and every later change is in [docs/DEVIATIONS.md](docs/DEVIATIONS.md).
@@ -47,7 +47,7 @@ Pre-specified hypotheses, effect estimates and uncertainty are retained, includi
 | [docs/RESULTS.md](docs/RESULTS.md) | All result tables, built from the code |
 | [docs/DATA.md](docs/DATA.md) | Sources, harmonisation, follow-up, and what the data lack (sex is empty in GDC release 46) |
 | [docs/AJCC_CRITERIA.md](docs/AJCC_CRITERIA.md) | Self-assessment against the AJCC acceptance criteria for risk models |
-| [docs/TRIPOD_PROBAST.md](docs/TRIPOD_PROBAST.md) | Reporting checklist and risk-of-bias self-assessment |
+| [docs/TRIPOD_PROBAST.md](docs/TRIPOD_PROBAST.md) | TRIPOD+AI reporting map and PROBAST+AI appraisal preparation notes |
 | [docs/EXPERT_SUPPORT.md](docs/EXPERT_SUPPORT.md) | Published statements by methodologists and clinical bodies about these methods, and public ways to ask for a review |
 | [docs/ADVANCED_AUDIT.md](docs/ADVANCED_AUDIT.md) | External-model IPCW fairness, intersectional calibration, row-level conformal prediction sets, centre-cluster uncertainty and provenance manifest |
 | [docs/INNOVATION_ROADMAP.md](docs/INNOVATION_ROADMAP.md) | Ranked research, product and award-demo roadmap, with acceptance gates and proposed next innovations |
@@ -77,7 +77,7 @@ Browser tests: `npm i --no-save playwright && npx playwright install chromium &&
 
 ```
 gdclens/     Python package: data harmonisation, Cox model, censoring-aware measures,
-             label audit, leave-one-site-out transport, evidence passport, reassurance rule, audit
+             label audit, leave-one-site-out transport, profile evidence, target-risk threshold, audit
 scripts/     fetch, run, export and document generators
 tests/       Python tests
 data/raw/    source tables (public downloads)
