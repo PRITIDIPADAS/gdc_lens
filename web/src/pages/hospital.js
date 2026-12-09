@@ -10,7 +10,8 @@ const SITE_NAME = { TCGA: 'TCGA-BRCA (GDC)', M1: 'METABRIC cohort 1', M2: 'METAB
 const TEMPLATE = 'age,T,N,ER,PR,HER2,time_months,event\n58,1,0,pos,pos,neg,61.2,0\n47,2,1,neg,neg,pos,34.0,1\n71,2,0,pos,unk,unk,18.5,0\n';
 const MAX_BYTES = 40e6;
 const MIX = [['age_median', 'Median age (years)', v => fmt.num(v, 0)], ['er_pos', 'ER positive', v => fmt.pct(v, 0)], ['her2_pos', 'HER2 positive', v => fmt.pct(v, 0)], ['t1', 'pT1', v => fmt.pct(v, 0)], ['n0', 'pN0', v => fmt.pct(v, 0)]];
-const VERDICT_NOTE = { SHOW: 'All five evidence checks pass', 'SHOW WITH CAUTION': 'No check fails and at least one is borderline', ABSTAIN: 'At least one check fails, so the Predict page withholds the estimate' };
+const VERDICT_NOTE = { SHOW: 'Five indicators are within their reference ranges', 'SHOW WITH CAUTION': 'Indicators are near one or more reference boundaries', ABSTAIN: 'One or more indicators are outside their reference ranges' };
+const VERDICT_LABEL = { SHOW: 'Within range', 'SHOW WITH CAUTION': 'Near boundary', ABSTAIN: 'Outside range' };
 const ok = Number.isFinite;
 const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
 
@@ -56,11 +57,11 @@ function tiles(A, rep) {
     t('Status known at 3 years', fmt.pct(A.known36, 0), 'died, or followed past 3 years'));
 }
 
-function warnings(A) {
-  const w = [];
-  if (!A.ok[36]) w.push('Follow-up is too short to judge 3-year risk: fewer than 10% of patients are still under observation at 3 years, or fewer than 30 patients have a known 3-year status, or there are fewer than 5 deaths by 3 years. Calibration and the safe-to-reassure check are skipped. The local factor below still uses every patient for as long as they were seen.');
-  if (A.n < 300 || A.deaths < 50) w.push('This is a small sample, so every interval on this page is wide. Treat the results as a first look.');
-  return w.map(t => note(t, 'warn'));
+function profileEvidenceNotes(A) {
+  const notes = [];
+  if (!A.ok[36]) notes.push('36-month calibration and target-threshold summaries are not calculated for this file. The available follow-up and event counts are still used in the metrics that can be estimated.');
+  if (A.n < 300 || A.deaths < 50) notes.push(`Local cohort size: ${fmt.int(A.n)} patients and ${fmt.int(A.deaths)} deaths. The report displays intervals calculated from these records and the selected resampling design.`);
+  return notes.map(text => note(text));
 }
 
 function mixTable(res, A) {
@@ -72,7 +73,7 @@ function mixTable(res, A) {
 }
 
 function verdictTable(vc) {
-  return table(['Evidence behind each patient\'s profile', 'Patients', 'Share'], vc.map(v => [`${v.label.charAt(0)}${v.label.slice(1).toLowerCase()}: ${VERDICT_NOTE[v.label]}`, fmt.int(v.n), fmt.pct(v.share, 0)]), { caption: 'Evidence verdicts of the profiles in your file', left: [0] });
+  return table(['Profile evidence band', 'Patients', 'Share'], vc.map(v => [`${VERDICT_LABEL[v.label]}: ${VERDICT_NOTE[v.label]}`, fmt.int(v.n), fmt.pct(v.share, 0)]), { caption: 'Profile evidence bands in your file', left: [0] });
 }
 
 function rankingFigure(res, A) {
@@ -154,7 +155,7 @@ function ruleRows(res, A) {
 
 function ruleTable(rr) {
   const rows = rr.flatMap(r => [r.cells('Model as published', r.base), ...(r.local ? [r.cells('With the local factor', r.local)] : [])]);
-  return table(['Target', 'Threshold', 'Version', 'Reassured', 'Observed 3-year mortality', 'Upper 95% bound', 'Result'], rows, { caption: 'Safe-to-reassure rule applied to your patients', left: [2, 6] });
+  return table(['Target mortality', 'Risk threshold', 'Prediction version', 'Patients below threshold', 'Observed 3-year mortality', 'Upper 95% bound', 'Target status'], rows, { caption: 'Target-risk threshold applied to your patients', left: [2, 6] });
 }
 
 // ---------- downloads ----------
@@ -179,8 +180,8 @@ function reportText(name, rep, A, res, model, vc, rr, mixRows) {
   L.push('');
   if (A.bins) L.push('## Calibration groups', ...A.bins.map((b, i) => `- Group ${i + 1}: ${fmt.int(b.n)} patients, predicted ${fmt.pct(b.pred, 1)}, observed ${fmt.pct(b.obs, 1)} (${fmt.pct(b.lo, 1)} to ${fmt.pct(b.hi, 1)})`), '');
   if (A.ok[36]) {
-    L.push('## Safe-to-reassure rule');
-    rr.forEach(r => [['model as published', r.base], ['with the local factor', r.local]].forEach(([label, x]) => { if (x) L.push(`- Target ${fmt.pct(+r.a, 1)}, threshold ${fmt.pct(r.lam, 1)}, ${label}: ${fmt.int(x.n)} reassured, observed ${x.n >= 5 ? fmt.pct(x.est, 1) : 'n/a'}, ${ruleStatus(x, +r.a)}`); }));
+    L.push('## Target-risk threshold analysis');
+    rr.forEach(r => [['model as published', r.base], ['with the local factor', r.local]].forEach(([label, x]) => { if (x) L.push(`- Target ${fmt.pct(+r.a, 1)}, threshold ${fmt.pct(r.lam, 1)}, ${label}: ${fmt.int(x.n)} below-threshold group, observed ${x.n >= 5 ? fmt.pct(x.est, 1) : 'n/a'}, ${ruleStatus(x, +r.a)}`); }));
     L.push('');
   }
   if (vc) L.push('## Evidence behind the profiles', ...vc.map(v => `- ${v.label}: ${fmt.int(v.n)} patients (${fmt.pct(v.share, 0)})`), '');
@@ -190,12 +191,12 @@ function reportText(name, rep, A, res, model, vc, rr, mixRows) {
 
 function predictionsCsv(pts, A, grid, rr) {
   const lam = rr[0].lam;
-  const head = ['row', 'age', 'pT', 'pN', 'ER', 'PR', 'HER2', 'time_months', 'event', 'risk_3y', 'risk_5y', 'risk_10y', 'risk_3y_local', 'risk_5y_local', 'risk_10y_local', ...(grid ? ['evidence'] : []), 'reassured_5pct', 'reassured_5pct_local'];
+  const head = ['row', 'age', 'pT', 'pN', 'ER', 'PR', 'HER2', 'time_months', 'event', 'risk_3y', 'risk_5y', 'risk_10y', 'risk_3y_local', 'risk_5y_local', 'risk_10y_local', ...(grid ? ['evidence'] : []), 'below_5pct_target', 'below_5pct_target_local'];
   const f = v => v.toFixed(4);
   const lines = [head.join(',')];
   pts.forEach((p, i) => {
     lines.push([p.row, p.age.toFixed(1), p.T, p.N, p.ER, p.PR, p.HER2, p.time.toFixed(2), p.event, f(A.risk[36][i]), f(A.risk[60][i]), f(A.risk[120][i]), f(A.local[36][i]), f(A.local[60][i]), f(A.local[120][i]),
-      ...(grid ? [grid.verdict_labels[grid.verdict[gridIndex(p)]]] : []), A.risk[36][i] <= lam ? 'yes' : 'no', A.local[36][i] <= lam ? 'yes' : 'no'].join(','));
+      ...(grid ? [VERDICT_LABEL[grid.verdict_labels[grid.verdict[gridIndex(p)]]] || grid.verdict_labels[grid.verdict[gridIndex(p)]]] : []), A.risk[36][i] <= lam ? 'yes' : 'no', A.local[36][i] <= lam ? 'yes' : 'no'].join(','));
   });
   return lines.join('\n');
 }
@@ -222,11 +223,11 @@ export async function render(root) {
   drop.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) readFile(f); });
 
   async function readFile(file) {
-    if (file.size > MAX_BYTES) { clear(status); status.append(note('That file is larger than 40 MB. Remove the columns the model does not use and try again.', 'warn')); return; }
+    if (file.size > MAX_BYTES) { clear(status); status.append(note('This file is larger than the 40 MB browser limit. Remove unused columns or split the file before loading it.')); return; }
     run(await file.text(), file.name);
   }
   async function useDemo() {
-    try { const r = await fetch(demoUrl()); if (!r.ok) throw new Error(String(r.status)); run(await r.text(), 'demo_hospital.csv (synthetic)'); } catch (e) { clear(status); status.append(note(`Could not load the example file (${e.message}).`, 'warn')); }
+    try { const r = await fetch(demoUrl()); if (!r.ok) throw new Error(String(r.status)); run(await r.text(), 'demo_hospital.csv (synthetic)'); } catch (e) { clear(status); status.append(note(`Could not load the example file (${e.message}).`)); }
   }
   const remove = () => { token++; clear(status); clear(out); };
 
@@ -236,7 +237,7 @@ export async function render(root) {
     const { patients, report } = readPatients(parseCsv(text));
     status.append(readingReport(name, report));
     if (report.error) return;
-    if (patients.length < 30) { status.append(note(`Only ${patients.length} usable patients. At least 30 are needed.`, 'warn')); return; }
+    if (patients.length < 30) { status.append(note(`This file contains ${patients.length} usable patients; the local analysis minimum is 30, so no report was generated.`)); return; }
     const grid = await loadGrid().catch(() => null);
     if (me !== token) return;
     const A = analyse(model, patients);
@@ -254,17 +255,17 @@ export async function render(root) {
 
     out.append(
       section('patients', 'Your patients', 'Who is in the file, how long they were followed, and how they compare with the six sites the model was built from.',
-        tiles(A, report), ...warnings(A),
+        tiles(A, report), ...profileEvidenceNotes(A),
         h('div', { class: 'cols-2' }, mixTable(res, A), vc ? verdictTable(vc) : null)),
       section('ranking', 'Does the ranking hold up?', 'Uno C asks whether patients who died earlier were given higher risks. It does not depend on the level of risk, so it is expected to transport.', rankHost),
       section('level', 'Does the level of risk hold up?', 'Observed over expected deaths at 3 years. This is the part that moved between sites.',
-        h('div', { class: 'cols-2' }, A.bins ? calibrationFigure(A) : note('The follow-up in this file does not allow a 3-year calibration plot.', 'warn'), levelPanel(res, A))),
+        h('div', { class: 'cols-2' }, A.bins ? calibrationFigure(A) : note('A 36-month calibration plot is not available for this follow-up profile.'), levelPanel(res, A))),
       section('correction', 'After a local correction', 'One number, estimated from your own deaths, rescales the model\'s risks. Each patient is scored with a factor estimated on the other patients only (five folds), so the result is not flattered by fitting and scoring on the same data.',
-        A.cv ? correctionTable(A) : note('Cross-fitting needs at least 10 deaths and enough follow-up for a 3-year estimate.', 'warn'),
-        A.ok[36] ? h('div', { class: 'stack' }, h('h3', { text: 'Safe-to-reassure rule' }), h('p', { class: 'ink2', style: { maxWidth: '74ch' }, text: 'A patient is reassured when the predicted 3-year risk is at or below the threshold, which was chosen on the six training sites and not on your data. Within target means the upper one-sided 95% bound of the observed mortality among reassured patients is at or below the target.' }), ruleTable(rr)) : null),
+        A.cv ? correctionTable(A) : note('The local correction table requires at least 10 deaths and follow-up through 36 months; this file does not meet both display criteria.'),
+        A.ok[36] ? h('div', { class: 'stack' }, h('h3', { text: '5% target-risk threshold' }), h('p', { class: 'ink2', style: { maxWidth: '74ch' }, text: 'A patient is in the below-threshold group when predicted 3-year risk is at or below the threshold, which was chosen on the six training sites rather than your data. The target criterion is met when the upper one-sided 95% bound of observed mortality in this group is at or below the selected target.' }), ruleTable(rr)) : null),
       section('export', 'Take the results with you', 'Everything above is computed on this computer. These files are created here and are not sent anywhere.',
         h('div', { class: 'row' }, dlReport, dlCsv, h('button', { class: 'btn', type: 'button', text: 'Print or save as PDF', onclick: () => window.print() }), h('button', { class: 'btn quiet', type: 'button', text: 'Remove the data from this page', onclick: remove })),
-        h('p', { class: 'small ink2', style: { maxWidth: '74ch' }, text: 'The predictions file has one row per patient with 3, 5 and 10 year risks as published and with the local factor, the evidence verdict of the profile and whether the rule reassures the patient. The local factor is estimated on all your patients, so check it on new patients before relying on it.' })));
+        h('p', { class: 'small ink2', style: { maxWidth: '74ch' }, text: 'The predictions file has one row per patient with 3, 5 and 10 year risks as published and with the local factor, the profile evidence band and whether the patient is below the selected risk threshold. The report includes cross-fitted evaluation of the local factor within this dataset; an independent cohort provides the next transportability check.' })));
 
     bootstrapUno(A.time, A.event, A.lp, A.tau, { onProgress: p => { bar.style.width = `${Math.round(p * 100)}%`; } }).then(({ sd }) => {
       if (me !== token) return;

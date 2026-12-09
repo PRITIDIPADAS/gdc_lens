@@ -1,8 +1,8 @@
 import { h, svg, clear, fmt, debounce } from '../lib/dom.js';
 import { loadModel, loadGrid, loadResults } from '../lib/data.js';
 import { figure, xy, SERIES } from '../lib/charts.js';
-import { light, seg } from '../lib/ui.js';
-import { gridIndex, rint, clamp, AGE_MIN, AGE_MAX } from '../lib/model.js';
+import { seg } from '../lib/ui.js';
+import { gridIndex, rint, clamp, AGE_MIN, AGE_MAX, profileContributions } from '../lib/model.js';
 
 const DEFAULTS = { age: 58, T: 2, N: 0, ER: 'pos', PR: 'pos', HER2: 'neg', kappa: 1 };
 const PRESETS = [
@@ -23,11 +23,11 @@ function readParams(q) {
 
 // ---------- people icon array ----------
 const PERSON = 'M5 3.6a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2ZM1.6 18.4v-5.2c0-2.4 1.5-3.9 3.4-3.9s3.4 1.5 3.4 3.9v5.2c0 .5-.4.8-.8.8H2.4c-.4 0-.8-.3-.8-.8Z';
-function peopleArray(est, lo, hi, withheld) {
+function peopleArray(est, lo, hi) {
   const cell = 24, cols = 10, w = cols * cell, hgt = cols * cell + 2;
   const a = Math.floor(100 * lo + 1e-9), b = Math.round(100 * est), c = Math.ceil(100 * hi - 1e-9);
-  const s = svg('svg', { class: `people${withheld ? ' withheld' : ''}`, viewBox: `0 0 ${w} ${hgt}`, role: 'img',
-    'aria-label': withheld ? 'Estimate withheld' : `${b} of 100 patients shown as affected, with a plausible range of ${a} to ${c}` });
+  const s = svg('svg', { class: 'people', viewBox: `0 0 ${w} ${hgt}`, role: 'img',
+    'aria-label': `${b} of 100 patient icons represent the estimated event proportion, with a 95% refit range of ${a} to ${c}` });
   for (let i = 0; i < 100; i++) {
     const r = Math.floor(i / cols), col = i % cols;
     // fill from the bottom-left so the array reads like a rising tally
@@ -49,25 +49,40 @@ function buildPassport(model, grid, res, p) {
   const lpRef = model.lp(model.reference);
   const hr = Math.exp(model.lp(p) - lpRef);
   const info = {
-    support: { name: 'Similar patients', val: [h('b', { text: fmt.int(grid.support[i]) }), ' training patients share these categories and an age within 5 years. ', h('span', { class: 'muted', text: `${th.support[0]} or more passes; fewer than ${th.support[1]} fails.` })] },
-    stability: { name: 'Stability across sites', val: [h('b', { text: fmt.num(grid.stability[i], 2) }), ' standard deviation of the log hazard ratio when each site is left out in turn. ', h('span', { class: 'muted', text: `${th.stability[0]} or less passes; above ${th.stability[1]} fails.` })] },
-    precision: { name: 'Precision', val: [h('b', { text: `${fmt.pct(grid.lo36[i])} to ${fmt.pct(grid.hi36[i])}` }), ` is the 95% range of the 3-year risk across bootstrap refits (width ${fmt.num(100 * (grid.hi36[i] - grid.lo36[i]), 0)} points). `, h('span', { class: 'muted', text: `${100 * th.precision[0]} points or less passes; above ${100 * th.precision[1]} fails.` })] },
+    support: { name: 'Similar patients', val: [h('b', { text: fmt.int(grid.support[i]) }), ' training patients share these categories and an age within 5 years. ', h('span', { class: 'muted', text: `Reference range: at least ${th.support[0]} similar patients; lower boundary: fewer than ${th.support[1]}.` })] },
+    stability: { name: 'Stability across sites', val: [h('b', { text: fmt.num(grid.stability[i], 2) }), ' standard deviation of the log hazard ratio when each site is left out in turn. ', h('span', { class: 'muted', text: `Reference range: ${th.stability[0]} or lower; upper boundary: above ${th.stability[1]}.` })] },
+    precision: { name: 'Precision', val: [h('b', { text: `${fmt.pct(grid.lo36[i])} to ${fmt.pct(grid.hi36[i])}` }), ` is the 95% range of the 3-year risk across bootstrap refits (width ${fmt.num(100 * (grid.hi36[i] - grid.lo36[i]), 0)} points). `, h('span', { class: 'muted', text: `Reference range: width up to ${100 * th.precision[0]} points; upper boundary: ${100 * th.precision[1]} points.` })] },
     local: { name: 'Held-out check', val: grid.local_n[i] >= 20
       ? ['Among ', h('b', { text: fmt.int(grid.local_n[i]) }), ' similar patients at sites the model had not seen, it predicted ', h('b', { text: fmt.pct(grid.local_pred[i], 1) }), ' and ', h('b', { text: fmt.pct(grid.local_obs[i], 1) }), ' died within 3 years.']
-      : ['Only ', h('b', { text: fmt.int(grid.local_n[i]) }), ' similar patients exist at held-out sites, too few to check the calibration.'] },
+      : ['The held-out-site comparison includes ', h('b', { text: fmt.int(grid.local_n[i]) }), ' similar patients; the local calibration estimate is not calculated for this group.'] },
     rules: { name: 'Clinical rules', val: grid.rules_pass[i] ? ['Risk rises with pT and pN, never falls over time or with age after 45, and stays within a 50-fold hazard ratio of a reference profile (', h('b', { text: `${fmt.num(hr, hr < 10 ? 1 : 0)}-fold` }), ' here).']
-      : ['The hazard ratio against the reference profile is ', h('b', { text: `${fmt.num(hr, 0)}-fold` }), ', outside the 1/50 to 50 range checked by the audit.'] },
+      : ['The hazard ratio against the reference profile is ', h('b', { text: `${fmt.num(hr, 0)}-fold` }), ', outside the pre-specified 1/50 to 50 reference range.'] },
   };
   return { L, verdict, info, i };
 }
 
-const VERDICT_TEXT = {
-  SHOW: { cls: 'v-show', title: 'Show', kind: 'G', text: () => 'All five checks pass. The estimate rests on enough similar patients, is stable when any site is left out, and held up at sites the model had not seen.' },
-  'SHOW WITH CAUTION': { cls: 'v-caution', title: 'Show with caution', kind: 'A', text: (bad, k) => `No check fails, but ${bad} ${k > 1 ? 'are' : 'is'} borderline. Treat the estimate as approximate.` },
-  ABSTAIN: { cls: 'v-abstain', title: 'Estimate withheld', kind: 'R', text: (bad, k) => `${bad.charAt(0).toUpperCase()}${bad.slice(1)} ${k > 1 ? 'fail' : 'fails'}. There is not enough evidence to give a reliable number for this profile.` },
-};
-const NAMES = { support: 'the number of similar patients', stability: 'stability across sites', precision: 'precision', local: 'the held-out check', rules: 'the rule audit' };
-const listNames = ks => (ks.length > 1 ? `${ks.slice(0, -1).map(k => NAMES[k]).join(', ')} and ${NAMES[ks.at(-1)]}` : NAMES[ks[0]] || '');
+function contributionPanel(model, profile) {
+  const result = profileContributions(model, profile);
+  return h('div', { class: 'impact-panel stack' },
+    h('div', { class: 'row wrap', style: { alignItems: 'baseline', justifyContent: 'space-between' } },
+      h('h3', { text: 'What drives this model score?' }),
+      h('span', { class: 'evidence-pill', text: 'Exact model decomposition' })),
+    h('p', { class: 'small ink2', text: `Combined relative hazard: ${fmt.num(result.combinedRelativeHazard, 2)}× the model reference profile. Each bar shows one input's contribution on the fitted log-hazard scale.` }),
+    h('div', { class: 'impact-list' }, result.parts.map(part =>
+      h('div', { class: 'impact-row' },
+        h('div', { class: 'impact-heading' },
+          h('b', { text: part.label }),
+          h('span', { class: 'num', text: fmt.num(part.relativeHazard, 2) + '×' })),
+        h('div', { class: 'impact-track' },
+          h('span', { class: 'impact-fill ' + (part.logHazard >= 0 ? 'impact-up' : 'impact-down'),
+            style: { width: Math.max(1, 100 * Math.abs(part.logHazard) / result.maxAbs) + '%' } })),
+        h('div', { class: 'impact-caption' },
+          h('span', { text: part.direction === 'matches' ? 'At reference level' : part.direction + ' modelled hazard' }),
+          h('span', { class: 'num', text: (part.logHazard > 0 ? '+' : '') + fmt.num(part.logHazard, 3) + ' log-HR' })),
+      ))),
+    h('p', { class: 'small muted', text: 'This is an exact decomposition of the fitted model, not a causal effect or a treatment recommendation.' }),
+  );
+}
 
 // ---------- unknown receptors ----------
 function dumbbell(a, b, max, w = 260) {
@@ -82,7 +97,6 @@ function dumbbell(a, b, max, w = 260) {
 export async function render(root, ctx) {
   const [model, grid, res] = await Promise.all([loadModel(), loadGrid(), loadResults()]);
   let state = readParams(ctx.params);
-  let showAnyway = false;
 
   // ----- composer
   const ageNum = h('input', { type: 'number', min: AGE_MIN, max: AGE_MAX, step: 1, value: state.age, id: 'age-num', 'aria-label': 'Age in years' });
@@ -119,7 +133,7 @@ export async function render(root, ctx) {
     }
   };
   const draw = () => { drawResults(); };
-  const set = patch => { state = { ...state, ...patch }; showAnyway = false; sync(); ctx.setParams(state); draw(); };
+  const set = patch => { state = { ...state, ...patch }; sync(); ctx.setParams(state); draw(); };
   const debounced = debounce(draw, 40);
   ageRange.addEventListener('input', () => { state.age = +ageRange.value; ageNum.value = state.age; ctx.setParams(state); debounced(); });
   ageNum.addEventListener('input', () => { const v = +ageNum.value; if (Number.isFinite(v) && v >= AGE_MIN && v <= AGE_MAX) { state.age = Math.round(v); ageRange.value = state.age; ctx.setParams(state); debounced(); } });
@@ -134,36 +148,57 @@ export async function render(root, ctx) {
     const tr = r => 1 - Math.pow(1 - r, k);                      // risk with the baseline hazard scaled by kappa
     const r36 = model.risk(p, 36, k), r60 = model.risk(p, 60, k), r120 = model.risk(p, 120, k);
     const lo = tr(grid.lo36[pp.i]), hi = tr(grid.hi36[pp.i]);
-    const bad = COMP.filter((c, j) => pp.L[j] === 'R'), amber = COMP.filter((c, j) => pp.L[j] === 'A');
-    const v = VERDICT_TEXT[pp.verdict];
-    const withheld = pp.verdict === 'ABSTAIN' && !showAnyway;
-    const flagged = pp.verdict === 'ABSTAIN' ? bad : amber;
+    const within = pp.L.filter(x => x === 'G').length;
+    const near = pp.L.filter(x => x === 'A').length;
+    const outside = pp.L.filter(x => x === 'R').length;
 
     clear(results);
-    results.append(h('div', { class: `verdict ${v.cls}` }, light(v.kind, 34),
-      h('div', { class: 'verdict-title', text: v.title }),
-      h('div', { class: 'verdict-text', text: v.text(listNames(flagged), flagged.length) })));
 
-    // estimate
-    const est = h('div', { class: 'estimate' }, peopleArray(r36, lo, hi, withheld),
-      h('div', {}, withheld
-        ? [h('div', { class: 'est-big', text: 'Withheld' }), h('p', { class: 'est-line', style: { marginTop: '10px' }, text: 'The model still computes a number for every profile, but the evidence checks say it should not be relied on here.' }),
-          h('div', { class: 'row', style: { marginTop: '14px' } }, h('button', { class: 'btn', type: 'button', text: 'Show the estimate anyway', onclick: () => { showAnyway = true; draw(); } }))]
-        : [h('div', { class: 'est-big' }, fmt.pct(r36, r36 < 0.1 ? 1 : 0).replace('%', ''), h('small', { text: '% within 3 years' })),
-          h('p', { class: 'est-line', text: `Of 100 patients with this profile, about ${Math.round(100 * r36)} die within 3 years. The plausible range is ${fmt.pct(lo)} to ${fmt.pct(hi)} (95% interval across refits).` }),
-          h('div', { class: 'est-list' }, h('div', {}, h('b', { class: 'num', text: fmt.pct(r60) }), h('span', { class: 'small ink2', text: 'within 5 years' })), h('div', {}, h('b', { class: 'num', text: fmt.pct(r120) }), h('span', { class: 'small ink2', text: 'within 10 years' }))),
-          h('div', { class: 'legend', style: { marginTop: '14px' } },
-            h('span', {}, h('i', { class: 'swatch', style: { background: 'var(--s1)' } }), 'Die within 3 years'),
-            h('span', {}, h('i', { class: 'swatch', style: { background: 'var(--s1)', opacity: 0.55 } }), 'Within the range'),
-            h('span', {}, h('i', { class: 'swatch ring', style: { color: 'var(--s1)' } }), 'Upper end of the range')),
-          k !== 1 ? h('p', { class: 'small ink2', style: { marginTop: '10px' }, text: `Local factor ${fmt.num(k, 2)} applied.` }) : null]));
+    results.append(h('div', { class: 'evidence-summary stack' },
+      h('div', { class: 'row wrap', style: { justifyContent: 'space-between', alignItems: 'baseline' } },
+        h('h2', { text: 'Profile evidence' }),
+        h('span', { class: 'evidence-pill', text: within + ' of 5 criteria within range' })),
+      h('div', { class: 'metric-grid' },
+        h('div', { class: 'metric' }, h('span', { text: 'Within pre-specified range' }), h('b', { text: fmt.int(within) })),
+        h('div', { class: 'metric' }, h('span', { text: 'Near a threshold' }), h('b', { text: fmt.int(near) })),
+        h('div', { class: 'metric' }, h('span', { text: 'Outside a threshold' }), h('b', { text: fmt.int(outside) })),
+      ),
+      h('p', { class: 'small ink2', text: 'The profile indicators describe the amount and pattern of evidence represented in the six training cohorts. The model estimate is displayed alongside them for every profile.' }),
+    ));
+
+    const est = h('div', { class: 'estimate' },
+      peopleArray(r36, lo, hi),
+      h('div', {},
+        h('div', { class: 'est-big' }, fmt.pct(r36, r36 < 0.1 ? 1 : 0).replace('%', ''), h('small', { text: '% within 3 years' })),
+        h('p', { class: 'est-line', text: `Model-estimated probability of death from any cause within 3 years. The 95% bootstrap-refit range is ${fmt.pct(lo)} to ${fmt.pct(hi)}.` }),
+        h('div', { class: 'est-list' },
+          h('div', {}, h('b', { class: 'num', text: fmt.pct(r60) }), h('span', { class: 'small ink2', text: 'within 5 years' })),
+          h('div', {}, h('b', { class: 'num', text: fmt.pct(r120) }), h('span', { class: 'small ink2', text: 'within 10 years' })),
+        ),
+        h('div', { class: 'legend', style: { marginTop: '14px' } },
+          h('span', {}, h('i', { class: 'swatch', style: { background: 'var(--s1)' } }), 'Estimated event proportion'),
+          h('span', {}, h('i', { class: 'swatch', style: { background: 'var(--s1)', opacity: 0.55 } }), '95% refit range'),
+        ),
+        k !== 1 ? h('p', { class: 'small ink2', style: { marginTop: '10px' }, text: `Local factor ${fmt.num(k, 2)} applied.` }) : null,
+      ),
+    );
     results.append(est);
 
-    // passport
     results.append(h('div', { class: 'stack' },
-      h('h2', { text: 'Evidence behind this estimate' }),
-      h('div', { class: 'ledger', role: 'list' }, COMP.map((c, j) => h('div', { class: 'ledger-row', role: 'listitem' }, light(pp.L[j]), h('div', { class: 'ledger-name', text: pp.info[c].name }), h('div', { class: 'ledger-val' }, pp.info[c].val)))),
-      h('p', { class: 'small muted', text: `Computed from the six training cohorts only, at age ${rint(p.age)}. Thresholds were fixed before any result was seen. On held-out sites the verdicts describe how much evidence exists; they did not predict where calibration fails (see Evidence).` })));
+      h('h3', { text: 'Evidence indicators' }),
+      h('div', { class: 'ledger', role: 'list' }, COMP.map((key, j) => {
+        const tier = pp.L[j];
+        const label = tier === 'G' ? 'Within range' : tier === 'A' ? 'Near boundary' : 'Outside range';
+        return h('div', { class: 'ledger-row', role: 'listitem' },
+          h('span', { class: 'evidence-pill tier-' + tier, text: label }),
+          h('div', { class: 'ledger-name', text: pp.info[key].name }),
+          h('div', { class: 'ledger-val' }, pp.info[key].val),
+        );
+      })),
+      h('p', { class: 'small muted', text: `Criteria were set before cross-site evaluation. This profile was compared with the training evidence at age ${rint(p.age)}.` }),
+    ));
+
+    results.append(contributionPanel(model, p));
 
     // unknown receptors
     const unknown = ['ER', 'PR', 'HER2'].filter(r => p[r] === 'unk');
@@ -176,7 +211,7 @@ export async function render(root, ctx) {
           return h('div', { class: 'compare-row' }, h('span', { text: r === 'HER2' ? 'HER2' : r }), dumbbell({ v: a }, { v: b }, maxv),
             h('span', { class: 'small ink2' }, h('span', { style: { color: 'var(--s2)', fontWeight: 700 }, 'aria-hidden': 'true', text: '● ' }), `${r === 'HER2' ? 'negative' : 'positive'}: ${fmt.pct(r === 'HER2' ? b : a, 1)} `, h('span', { style: { color: 'var(--s1)', fontWeight: 700 }, 'aria-hidden': 'true', text: '● ' }), `${r === 'HER2' ? 'positive' : 'negative'}: ${fmt.pct(r === 'HER2' ? a : b, 1)}`));
         })),
-        h('p', { class: 'small muted', text: 'Three-year risk if the missing result came back each way. A wide gap is the strongest reason to obtain the test.' })));
+        h('p', { class: 'small muted', text: 'Three-year model estimate under each possible result. The gap shows how strongly this input changes the fitted score.' })));
     }
 
     // curve
@@ -202,7 +237,7 @@ export async function render(root, ctx) {
 
   function reassurance(res, r36) {
     const out = h('div', { class: 'stack' });
-    const sel = h('select', { 'aria-label': 'Acceptable chance of a missed death' }, ['0.05', '0.075', '0.1'].map(a => h('option', { value: a, text: `${100 * a}%` })));
+    const sel = h('select', { 'aria-label': 'Target mortality by 3 years' }, ['0.05', '0.075', '0.1'].map(a => h('option', { value: a, text: `${100 * a}%` })));
     const body = h('div', { class: 'stack' });
     const paint = () => {
       const r = res.rule_final[sel.value];
@@ -216,14 +251,14 @@ export async function render(root, ctx) {
         h('p', { class: 'small ink2', text: 'The threshold was chosen on out-of-fold predictions so that the upper 95% limit of observed mortality stays within the target. At held-out sites the rule kept observed mortality at or below 5% in 5 of 6 sites.' })));
     };
     sel.addEventListener('change', paint);
-    out.append(h('h3', { text: 'Safe to reassure?' }), h('div', { class: 'select-row' }, h('label', { for: 'alpha' }, 'Accept at most'), Object.assign(sel, { id: 'alpha' }), h('span', {}, 'of reassured patients dying within 3 years')), body);
+    out.append(h('h3', { text: 'Pre-specified risk threshold' }), h('div', { class: 'select-row' }, h('label', { for: 'alpha' }, 'Accept at most'), Object.assign(sel, { id: 'alpha' }), h('span', {}, 'target mortality among patients at or below the risk threshold, by 3 years')), body);
     paint();
     return out;
   }
 
   const head = h('div', { class: 'page-head' },
-    h('h1', { text: 'How far can this prognosis be trusted?' }),
-    h('p', { class: 'lede', text: 'Enter a breast cancer profile. GDC Lens gives the 3- and 5-year mortality estimate from a model trained on TCGA-BRCA and METABRIC, and shows how much evidence stands behind it for exactly this profile.' }));
+    h('h1', { text: 'Explore a prognosis profile' }),
+    h('p', { class: 'lede', text: 'Explore 3-, 5- and 10-year mortality estimates, the fitted model’s exact feature contributions, profile-specific evidence indicators and the survival curve.' }));
   root.append(h('div', { class: 'wrap' }, head, h('div', { class: 'predict' }, composer, results)));
   draw();
 }

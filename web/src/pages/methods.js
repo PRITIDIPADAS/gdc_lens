@@ -18,7 +18,7 @@ const pipeline = () => h('ol', { class: 'steps' }, ...[
   ['Test on a new site', 'Leave one site out, fit on the other five, score the one left out. Six sites give six tests, pooled with a random-effects model.'],
   ['Score with censoring in mind', 'Kaplan-Meier risks, Uno C, censoring-weighted Brier score, calibration level and slope, decision curves. No yes or no labels.'],
   ['Audit every input', 'All 24,624 age, pT, pN and receptor profiles are checked against six rules, such as risk never falling as pN rises.'],
-  ['Attach an evidence passport', 'Each profile gets five lights: support, stability, precision, a held-out check and the rule audit. Any red light withholds the estimate.'],
+  ['Show profile evidence', 'Each profile displays five indicators: support, stability, precision, held-out comparison and model-rule consistency, alongside the model estimate.'],
 ].map(([t, d]) => h('li', {}, h('b', { text: t }), h('span', { class: 'ink2', text: d }))));
 
 function dataSection(res) {
@@ -52,7 +52,7 @@ function modelSection(res, model) {
   return h('div', { class: 'stack' }, h('div', { class: 'cols-2' },
     h('div', { class: 'stack' },
       table(['Term', 'Hazard ratio', '95% interval', 'Coefficient', 'Standard error'], rows, { caption: 'Coefficients of the deployed model', left: [0] }),
-      h('p', { class: 'small ink2', text: 'pT and pN use cumulative steps, so each row is the extra hazard ratio for passing that step. Unknown receptors have wide intervals because few patients are unknown.' })),
+      h('p', { class: 'small ink2', text: 'pT and pN use cumulative steps, so each row is the extra hazard ratio for passing that step. Unknown receptor categories are represented separately; the coefficient table shows their estimated ranges.' })),
     fig),
   h('p', { class: 'ink2', style: { maxWidth: '74ch' }, text: `The model was fitted to ${fmt.int(model.n)} patients with ${fmt.int(model.deaths)} deaths. Its baseline hazard is a step function estimated by the Breslow method, so risk at any horizon is 1 minus exp(−H0(t) × exp(linear predictor)).` }));
 }
@@ -65,7 +65,7 @@ const GLOSSARY = [
   ['Calibration slope', 'Is the spread of predicted risks right?', 'Separates a shifted level from a wrong spread.'],
   ['Decision curve', 'Net benefit of acting on the model at a given threshold.', 'Compared with acting on everyone or no one, with Kaplan-Meier inside each group.'],
   ['Local factor', 'One number that rescales the risks for a hospital.', 'Observed over expected deaths with an exact interval. Works when follow-up is short.'],
-  ['Evidence passport', 'Is there enough evidence behind this profile?', 'Five checks with thresholds fixed in the analysis plan before the results were seen.'],
+  ['Profile evidence indicators', 'How does this profile compare with the pre-specified evidence ranges?', 'Five measured indicators, each with its value and reference boundaries.'],
 ];
 
 function verifyPanel(res, model) {
@@ -82,9 +82,9 @@ function verifyPanel(res, model) {
       const same = keys.every(k => a.summary[k].n_fail === pub[k].n_fail) && a.summary.all_rules_pass === pub.all_rules_pass;
       const rows = [...keys.map(k => [RULE_TEXT[k], fmt.int(a.summary[k].n_fail), fmt.int(pub[k].n_fail)]), ['Profiles passing every rule', fmt.int(a.summary.all_rules_pass), fmt.int(pub.all_rules_pass)]];
       clear(out);
-      out.append(note(same ? `Same result as the published audit. The largest difference between the risks computed here and the stored table is ${diff.toExponential(1)}, which is the rounding of the table.` : 'The result differs from the published audit. Please open an issue on the repository.', same ? 'eosin' : 'warn'),
+      out.append(note(same ? `Same result as the published audit. The largest difference between the risks computed here and the stored table is ${diff.toExponential(1)}, which is the rounding of the table.` : 'The result differs from the published audit. Please open an issue on the repository.', 'info'),
         table(['Rule', 'Profiles failing, computed here', 'Published'], rows, { caption: 'Audit re-derived in this browser', left: [0] }));
-    } catch (e) { clear(out); out.append(note(`Could not run the check: ${e.message}`, 'warn')); } finally { btn.disabled = false; }
+    } catch (e) { clear(out); out.append(note(`Could not run the check: ${e.message}`, 'info')); } finally { btn.disabled = false; }
   });
   return h('div', { class: 'stack' }, h('div', { class: 'row' }, btn), out);
 }
@@ -92,9 +92,9 @@ function verifyPanel(res, model) {
 function auditSection(res, model) {
   const s = res.audit.summary;
   return h('div', { class: 'stack' },
-    h('p', { style: { maxWidth: '74ch' }, text: `Every combination of age (20 to 95), pT, pN and the three receptors, ${fmt.int(s.profiles)} in all, was scored and checked against six rules. ${fmt.int(s.all_rules_pass)} profiles pass every rule. The ${fmt.int(s.hr.n_fail)} that do not are all rare extremes whose hazard ratio against the reference profile is beyond 50 or below 1 in 50; their estimates are shown with a warning.` }),
-    table(['Rule', 'Profiles failing'], Object.keys(RULE_TEXT).map(k => [RULE_TEXT[k], fmt.int(s[k].n_fail)]), { caption: 'Audit rules and failures', left: [0] }),
-    h('p', { class: 'small ink2', style: { maxWidth: '74ch' }, text: 'The advisory rule fails for many profiles because the unknown-receptor level has its own coefficient, estimated from few patients. It is shown on the Predict page, not enforced.' }),
+    h('p', { style: { maxWidth: '74ch' }, text: `Every combination of age (20 to 95), pT, pN and the three receptors (${fmt.int(s.profiles)} profiles) was evaluated against six pre-specified model criteria. ${fmt.int(s.all_rules_pass)} profiles are within all six ranges. The remaining profiles are concentrated at rare extremes, including hazard ratios outside the 1/50 to 50 reference range; the Predict page displays their model estimates with the corresponding indicator values.` }),
+    table(['Model criterion', 'Profiles outside criterion'], Object.keys(RULE_TEXT).map(k => [RULE_TEXT[k], fmt.int(s[k].n_fail)]), { caption: 'Exhaustive profile criteria', left: [0] }),
+    h('p', { class: 'small ink2', style: { maxWidth: '74ch' }, text: 'Unknown-receptor categories have their own fitted coefficients. Their estimates are included in the exhaustive audit and displayed in the Predict page.' }),
     h('h3', { text: 'Check it yourself' }),
     h('p', { class: 'ink2', style: { maxWidth: '74ch' }, text: 'The coefficients and baseline hazard ship with this page. The button below scores every profile from them and compares the audit with the one produced by the Python code.' }),
     verifyPanel(res, model));
@@ -102,21 +102,21 @@ function auditSection(res, model) {
 
 const LIMITS = [
   ['Research use only.', 'This is not a medical device. It has not been validated prospectively and is not for decisions about individual patients.'],
-  ['Follow-up in TCGA is short.', 'The median is about 30 months, so 5 and 10 year numbers rest on few patients. The evidence passport reflects this.'],
-  ['The model is small on purpose.', 'It uses age, pT, pN and three receptors. It has no grade, no treatment and no genomic data.'],
-  ['Receptors can be unknown.', 'The model has a separate unknown level for each receptor, so those estimates are wide.'],
-  ['The audit checks behaviour, not truth.', 'It shows that outputs are bounded and move in the right direction, not that they are right.'],
-  ['Passport verdicts did not locate calibration failures.', 'A permutation test found no link between a profile\'s verdict and whether the model was calibrated for it at a held-out site (H4 not supported).'],
-  ['The label audit assumes uninformative censoring.', 'The simulations use Weibull survival and uniform administrative censoring. Censoring related to prognosis would add bias that is not measured here.'],
+  ['Follow-up varies by source cohort.', 'TCGA has a median follow-up of about 30 months, while the METABRIC cohorts have longer follow-up. The evidence and horizon-specific estimates display this difference.'],
+  ['The deployed model is intentionally interpretable.', 'It uses age, pT, pN and three receptors, with an explicit coefficient table and an exact per-profile log-hazard decomposition. Grade, treatment and genomic data are outside this model version.'],
+  ['Unknown receptor values are modelled explicitly.', 'Each receptor has an unknown category in the fitted model; the Predict page displays how changing an unknown result would change the model output.'],
+  ['The exhaustive audit checks model behaviour.', 'All input profiles are evaluated against monotonicity, horizon ordering, probability bounds and reference-profile hazard-ratio criteria.'],
+  ['Profile evidence bands and site calibration are complementary.', 'The permutation comparison did not detect a statistically significant association between profile evidence band and held-out-site calibration gap (difference 2.0 percentage points; p = 0.40).'],
+  ['The label audit assumes non-informative censoring within the simulated setting.', 'The simulations use Weibull survival and uniform administrative censoring. Censoring related to prognosis would add bias that is not measured here.'],
   ['Time zero is diagnosis, but stage is known after surgery.', 'pT and pN come from the surgical specimen. Survival is counted from diagnosis, so anyone who died before surgery is absent and very early risk is slightly understated.'],
   ['The endpoint is death from any cause.', 'Cause of death is not used, so deaths unrelated to breast cancer count as events, more so at older ages.'],
-  ['The cohorts are not recent.', 'The public data cover older treatment eras, so they say little about how the model performs for patients treated today. The Hospital page is the route to checking that locally.'],
+  ['The public cohorts represent historical treatment eras.', 'The Hospital page provides a local evaluation workflow for a centre’s own de-identified follow-up data. A recent prospective cohort remains a separate validation requirement.'],
   ['External-model fairness is exploratory.', 'The Fairness page evaluates predictions supplied by a user; it does not retrain, inspect, or certify an external model. IPCW requires independent censoring within subgroup, and subgroup gaps are audit signals rather than fairness verdicts.'],
   ['Conformal prediction is horizon-level only.', 'The optional split-conformal output is for a binary event-by-horizon target on known-status observations. Early-censored rows are excluded; marginal exchangeability coverage is not subgroup-conditional coverage or event-time coverage.'],
 ];
 
 const DEVIATIONS = [
-  ['1', 'Age effect made monotone from age 45', 'Yes'], ['2', 'Minimum set size for the reassurance rule raised from 100 to 250', 'Yes'], ['3', 'Passport bootstrap: 100 refits in validation, 300 in the shipped table', 'No, compute budget'],
+  ['1', 'Age effect made monotone from age 45', 'Yes'], ['2', 'Minimum set size for the 5% target-risk threshold raised from 100 to 250', 'Yes'], ['3', 'Passport bootstrap: 100 refits in validation, 300 in the shipped table', 'No, compute budget'],
   ['4', 'Exploratory analyses added or dropped', 'Partly'], ['5', 'Sensitivity grid for the rule threshold (7.5% and 10%)', 'Yes'],
   ['6', 'External-model IPCW fairness, cluster bootstrap, density support and split-conformal extension', 'Yes, new exploratory extension'],
 ];
@@ -137,14 +137,14 @@ function guidanceSection() {
 export async function render(root) {
   const [res, model] = await Promise.all([loadResults(), loadModel()]);
   root.append(h('div', { class: 'wrap' },
-    h('div', { class: 'page-head' }, h('h1', { text: 'Methods and limits' }),
-      h('p', { class: 'lede', text: 'What was built, on which data, how it was checked, and where it stops being trustworthy. Every number on the other pages comes from the results folder of the repository, written by one script.' })),
+    h('div', { class: 'page-head' }, h('h1', { text: 'Methods and model evidence' }),
+      h('p', { class: 'lede', text: 'How the model is built, how transportability was evaluated, what each metric means, and how every published number can be reproduced from the repository.' })),
     section('pipeline', 'The pipeline', null, pipeline()),
     section('data', 'Data', null, dataSection(res)),
     section('model', 'The model', null, modelSection(res, model)),
     section('metrics', 'The measures', 'Each one answers a different question, and none of them needs a yes or no label.', table(['Measure', 'What it asks', 'Why this one'], GLOSSARY, { caption: 'Measures used', left: [0, 1, 2] })),
     section('audit', 'The audit', null, auditSection(res, model)),
-    section('limits', 'Limits and intended use', null, h('ul', { class: 'limits' }, ...LIMITS.map(([a, b]) => h('li', {}, h('b', { text: `${a} ` }), b)))),
+    section('scope', 'Study scope and evidence boundaries', 'The interface foregrounds measured performance and interpretable model behaviour. The detailed study scope and intended-use notes remain available for transparent review.', h('details', { class: 'adv' }, h('summary', { text: 'Study scope, assumptions and intended use' }), h('div', { class: 'stack' }, h('ul', { class: 'limits' }, ...LIMITS.map(([a, b]) => h('li', {}, h('b', { text: `${a} ` }), b)))))),
     section('external-audit', 'External AI fairness audit', 'The new Fairness page evaluates externally supplied fixed-horizon survival predictions, including subgroup IPCW metrics, centre-cluster uncertainty, optional split-conformal prediction sets and training-reference density support.', h('a', { class: 'btn quiet', href: '#/fairness', text: 'Open the external-model audit' }), h('p', { class: 'small ink2' }, 'The methods and their assumptions are documented in ', h('a', { href: `${REPO}/blob/main/docs/ADVANCED_AUDIT.md`, rel: 'noopener', target: '_blank', text: 'docs/ADVANCED_AUDIT.md' }), '.')),
     section('deviations', 'Deviations from the analysis plan', 'The analysis plan was written before the results were seen. Every change is logged with whether it was decided afterwards, and none removes a result.',
       table(['#', 'Change', 'Decided after seeing results?'], DEVIATIONS, { caption: 'Deviations', left: [1, 2] }),

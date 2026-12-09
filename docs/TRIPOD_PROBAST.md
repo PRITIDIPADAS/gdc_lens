@@ -1,56 +1,75 @@
-# Reporting and risk-of-bias self-assessment
+# Prediction-model reporting and appraisal framework
 
-Two public tools are used to report and appraise prediction model studies. This page maps both to the project, with the gaps stated. It is a self-assessment and has not been checked by anyone else.
+This document maps GDC Lens to current reporting and critical-appraisal frameworks. It is a project-authored preparation document, not an independent review or a claim of full checklist compliance.
 
-- **TRIPOD**, a 22-item reporting checklist: Collins, Reitsma, Altman and Moons, BMJ 2015;350:g7594, [the TRIPOD statement](https://www.bmj.com/content/350/bmj.g7594).
-- **PROBAST**, a tool to assess risk of bias and applicability, with 20 signalling questions in four domains (participants, predictors, outcome, analysis): Moons, Wolff, Riley and colleagues, Annals of Internal Medicine 2019, [explanation and elaboration](https://research-information.bris.ac.uk/en/publications/probast-a-tool-to-assess-risk-of-bias-and-applicability-of-predic/).
+## Current frameworks
 
-## TRIPOD
+### TRIPOD+AI (2024): reporting
 
-Study type: the leave-one-site-out evaluation is a repeated validation on a non-random split by location (internal–external cross-validation). The Hospital page is validation only, on a file the user brings.
+The [TRIPOD+AI statement](https://www.bmj.com/content/385/bmj-2023-078378) supersedes the 2015 TRIPOD checklist. It provides 27 main reporting items for studies developing or evaluating clinical prediction models using regression or machine-learning methods. It also provides a 13-item abstract checklist. TRIPOD+AI is a reporting guideline; it is not a quality-appraisal or risk-of-bias tool.
 
-| Item | Topic | Where it is addressed |
+### PROBAST+AI (2025): quality, risk of bias and applicability
+
+[PROBAST+AI](https://www.bmj.com/content/388/bmj-2024-082505) updates and extends PROBAST-2019. It separates model development from model evaluation, with 16 signalling questions for development and 18 for evaluation across four domains: participants and data sources, predictors, outcome, and analysis. This document does not assign a formal PROBAST+AI overall rating; that requires item-by-item appraisal and rationale, ideally by independent assessors.
+
+### Additional clustered-data reporting
+
+GDC Lens uses six cohorts/sites and evaluates each site after fitting on the other sites. Reporting should make the clustering, number of centres, site-level sample sizes, site-level event counts and the internal-external cross-validation design explicit. A site-held-out design should not be described as prospective external validation in a wholly independent health system.
+
+## GDC Lens study classification
+
+- **Development:** a compact Cox model is fitted using harmonised retrospective TCGA-BRCA and METABRIC data.
+- **Performance evaluation:** leave-one-site-out / internal-external cross-validation repeats the fit across six held-out sites.
+- **Deployment demonstration:** the shipped model is fitted on the available six-cohort dataset and can be explored in the browser.
+- **External model evaluation:** the Fairness page evaluates predictions supplied by a user; it does not retrain or inspect the supplied model.
+
+These stages have different purposes and should not be conflated in abstracts, posters or competition presentations.
+
+## TRIPOD+AI preparation map
+
+| Reporting area | GDC Lens evidence | Preparation status |
 | :--- | :--- | :--- |
-| 1 | Title | The package description names the work as an evaluation of breast cancer prognostic models. Partly: no formal title page. |
-| 2 | Abstract | The README summary. Partly: not in the structured form. |
-| 3a, 3b | Background, objectives | README; the *Question* section of [ANALYSIS_PLAN.md](ANALYSIS_PLAN.md). |
-| 4a, 4b | Source of data, key dates | [DATA.md](DATA.md). GDC data release 46. The accrual dates of the source cohorts are as described by their sources. |
-| 5a, 5b | Setting, eligibility | [DATA.md](DATA.md); *Data* in the analysis plan. Retrospective research cohorts, no prospective recruitment. |
-| 5c | Treatments | Not reported. Treatment is not harmonised across cohorts (see [AJCC_CRITERIA.md](AJCC_CRITERIA.md), criterion 12). |
-| 6a, 6b | Outcome and blinding | Death from any cause, counted from diagnosis. Blinding is not relevant to an objective endpoint in retrospective records. |
-| 7a, 7b | Predictors and blinding | Age, pT, pN, ER, PR and HER2, defined in [DATA.md](DATA.md). Blinding is not relevant. |
-| 8 | Sample size | All eligible patients. 1,175 deaths for 14 fitted coefficients, about 84 per coefficient. |
-| 9 | Missing data | Records missing a core field are left out and counted ([RESULTS.md](RESULTS.md)). Unknown receptors are a level of the model. |
-| 10a | Predictor handling | Age as a restricted cubic spline, made monotone from 45 (Deviation 1); pT and pN as cumulative steps; receptors with an unknown level. |
-| 10b | Model type, internal validation | Cox proportional hazards with a Breslow baseline. Leave-one-site-out validation. |
-| 10c | How predictions were made in validation | The model is fitted on five sites and applied unchanged to the sixth. |
-| 10d | Performance measures | Uno's C, time-dependent AUC, censoring-weighted Brier score and skill, observed over expected, calibration slope, integrated calibration index, decision curves. Methods page, *The measures*. |
-| 10e | Model updating | One local factor on the baseline hazard. [RESULTS.md](RESULTS.md), hypothesis 3. |
-| 11 | Risk groups | The safe-to-reassure rule and the evidence passport verdicts ([RESULTS.md](RESULTS.md)). |
-| 12 | Development against validation differences | Case mix per site in [RESULTS.md](RESULTS.md); the Hospital page prints the case mix of a file beside its results. |
-| 13a | Flow of participants | The exclusion table in [RESULTS.md](RESULTS.md). |
-| 13b, 13c | Characteristics and comparison | The cohort table: age, ER, HER2, pN0, mortality, follow-up. |
-| 14a, 14b | Numbers and unadjusted associations | Patients and deaths per site are reported. Unadjusted associations are not reported. |
-| 15a, 15b | Full model and how to use it | The Methods page and `web/public/data/model.json` give every coefficient and the baseline hazard. The Predict page applies them. |
-| 16 | Performance with intervals | [RESULTS.md](RESULTS.md) and the Evidence page. |
-| 17 | Updating results | [RESULTS.md](RESULTS.md), hypothesis 3, and `results/recal_summary.csv`. |
-| 18 | Limitations | The Methods page, *Limits and intended use*. |
-| 19a, 19b | Interpretation | The hypotheses in [RESULTS.md](RESULTS.md): what was supported, partly supported and not supported. |
-| 20 | Implications | README and the Hospital page. Partly: no statement of a clinical pathway. |
-| 21 | Supplementary information | The analysis plan, the deviations log, the results folder and the code, all in this repository. |
-| 22 | Funding | No funding is declared in this repository. |
+| Title and abstract | README summary and project description | A structured scientific abstract remains to be prepared for a manuscript or poster. |
+| Background and objectives | [ANALYSIS_PLAN.md](ANALYSIS_PLAN.md) | Study question and hypotheses are documented. |
+| Data sources and setting | [DATA.md](DATA.md) | Source datasets and harmonisation are documented; dates and eligibility need to be carried into the final manuscript. |
+| Participants and sample size | [RESULTS.md](RESULTS.md) | Six sites, patient and event totals, and exclusions are reported. |
+| Outcome and predictors | [DATA.md](DATA.md) | All-cause mortality from diagnosis and six predictor concepts are documented. Predictor availability timing needs emphasis. |
+| Missing data | [RESULTS.md](RESULTS.md) | Core-field exclusions and explicit unknown receptor categories are described. |
+| Model development | Python package, scripts and model artefacts | Cox model specification and fitting code are versioned; a final paper should list the exact development settings. |
+| Performance evaluation | [RESULTS.md](RESULTS.md) and Evidence page | Discrimination, calibration, Brier measures, decision curves and site-level results are reported. |
+| Subgroup performance | Fairness page and advanced audit | Intersectional subgroups, calibration bins and uncertainty are supported; real-world subgroup data and prespecified subgroup hypotheses are still required. |
+| Model updating | [RESULTS.md](RESULTS.md), hypothesis 3 | Baseline-hazard correction is evaluated; the update procedure must remain separated from its evaluation sample. |
+| Model presentation | Predict page and [MODEL_CARD.md](MODEL_CARD.md) | Coefficients, baseline hazard, profile estimates and exact model contributions are available. |
+| Open science | GitHub repository, analysis plan, deviations and tests | Code and analysis materials are public; a formal data availability and model version statement should accompany any paper. |
+| Patient/public involvement | Not documented as a formal study activity | Do not imply patient/public involvement unless it is actually conducted and recorded. |
+| Funding and conflicts | Repository metadata | State the actual funding and conflict-of-interest position in a manuscript; do not infer a declaration from absent metadata. |
 
-## PROBAST
+## PROBAST+AI preparation notes
 
-Ratings are the project's own. "High" means a reviewer should expect bias unless shown otherwise.
+The following are areas for critical appraisal, not formal signalling-question answers.
 
-| Domain | Risk of bias | Reasons |
-| :--- | :--- | :--- |
-| Participants | High | Retrospective research cohorts, not consecutive series, and tissue and record availability shape who is included. About 22% of source records were left out for missing core fields (3,607 to 2,811). |
-| Predictors | Unclear | Definitions are harmonised across sources, but receptor assays differ by source and pT and pN are known only after surgery. |
-| Outcome | Unclear | Death from any cause is objective, but vital status is ascertained differently by source and TCGA follow-up is short. Censoring is handled by weighting, not by labels. |
-| Analysis | Unclear | Strengths: censoring-aware measures, calibration and discrimination, site-level validation with a prediction interval, thresholds fixed in a plan written before the results. Weaknesses: the shipped model is fitted on all six sites, and there is no prospective or recent-practice validation. |
+| Domain | Items requiring reviewer attention |
+| :--- | :--- |
+| Participants and data sources | Retrospective cohort selection, source-specific inclusion, tissue/record availability, site representativeness, calendar period and whether exclusions could alter the target population. |
+| Predictors | Harmonisation across sources, assay/platform differences, unknown receptor categories, predictor timing and the fact that pT/pN may only be known after surgery. |
+| Outcome | All-cause versus breast-cancer-specific mortality, source-specific vital-status ascertainment, time origin, follow-up completeness and censoring mechanisms. |
+| Analysis | Events per parameter, functional forms, missing data, proportional-hazards assumptions, site-held-out design, model updating, calibration, uncertainty, subgroup analyses, multiplicity and leakage. |
 
-Applicability to a clinic treating patients today: concern, because the cohorts are older and treatment is not modelled.
+A formal PROBAST+AI assessment should specify whether it appraises model development, model evaluation or both; record each signalling answer and rationale; and be completed by independent assessors where feasible. The six-site cross-validation is not a substitute for a recent prospective evaluation in the target clinical setting.
 
-Overall: high risk of bias because of the participants domain. The project is positioned as a research prototype and says so on every page.
+## Requirements before a manuscript or clinical translation claim
+
+1. Prepare the 27-item TRIPOD+AI checklist against the final manuscript and supporting supplements.
+2. Conduct a formal PROBAST+AI appraisal with item-level rationale.
+3. Define the target population and intended use using population, index model, comparator, outcome, timing, setting and intended use.
+4. Include source-specific flow diagrams, predictor availability, event and censoring summaries, model equations and complete performance uncertainty.
+5. Include calibration plots across the full range of predicted risk, risk distributions, decision curves and pre-specified subgroup analyses.
+6. Seek a recent, independent cohort with sufficient events, follow-up and predictor availability for prospective or temporally independent evaluation.
+7. Document governance, privacy, data-sharing permissions and the clinical validation pathway before any clinical use.
+
+## References
+
+- Collins GS, Moons KGM, Dhiman P, et al. [TRIPOD+AI statement: updated guidance for reporting clinical prediction models that use regression or machine learning methods](https://www.bmj.com/content/385/bmj-2023-078378). *BMJ*. 2024;385:e078378.
+- Moons KGM, Damen JA, Kaul T, et al. [PROBAST+AI: an updated quality, risk of bias, and applicability assessment tool for prediction models using regression or artificial intelligence methods](https://www.bmj.com/content/388/bmj-2024-082505). *BMJ*. 2025;388:e082505.
+- Riley RD, et al. [Evaluation of clinical prediction models (part 2): how to undertake an external validation study](https://www.bmj.com/content/384/bmj-2023-074820). *BMJ*. 2024;384:e074820.
+

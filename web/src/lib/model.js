@@ -47,3 +47,37 @@ export function* gridProfiles() {
   for (let age = AGE_MIN; age <= AGE_MAX; age++) for (let T = 1; T <= 3; T++) for (let N = 0; N <= 3; N++)
     for (const ER of lv) for (const PR of lv) for (const HER2 of lv) yield { age, T, N, ER, PR, HER2 };
 }
+
+
+// Exact additive decomposition of the fitted Cox linear predictor against its reference profile.
+// These are model contributions on the log-hazard scale, not causal effects.
+export function profileContributions(model, profile) {
+  const reference = model.reference;
+  const baseline = model.lp(reference);
+  const inputs = [
+    ['Age', 'age'],
+    ['Tumour size (pT)', 'T'],
+    ['Lymph nodes (pN)', 'N'],
+    ['Oestrogen receptor', 'ER'],
+    ['Progesterone receptor', 'PR'],
+    ['HER2', 'HER2'],
+  ];
+  const parts = inputs.map(([label, key]) => {
+    const changed = { ...reference, [key]: profile[key] };
+    const logHazard = model.lp(changed) - baseline;
+    return {
+      label,
+      feature: key,
+      logHazard,
+      relativeHazard: Math.exp(logHazard),
+      direction: logHazard > 1e-9 ? 'increases' : logHazard < -1e-9 ? 'decreases' : 'matches',
+    };
+  }).sort((a, b) => Math.abs(b.logHazard) - Math.abs(a.logHazard));
+  return {
+    parts,
+    combinedRelativeHazard: Math.exp(model.lp(profile) - baseline),
+    sumLogHazard: parts.reduce((sum, part) => sum + part.logHazard, 0),
+    maxAbs: Math.max(.001, ...parts.map(part => Math.abs(part.logHazard))),
+    reference: { ...reference },
+  };
+}

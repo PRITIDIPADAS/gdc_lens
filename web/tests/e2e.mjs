@@ -82,18 +82,21 @@ await test('every page loads with one heading and no errors', async page => {
 
 await test('predict: inputs update the estimate and the address', async page => {
   await go(page, 'predict');
-  await page.waitForSelector('.verdict');
+  await page.waitForSelector('.evidence-summary');
+  assert.equal(await page.locator('.impact-panel').count(), 1, 'exact model explanation panel is present');
+  assert.ok((await page.locator('.impact-panel').innerText()).includes('Exact model decomposition'));
+  assert.ok((await page.locator('.est-big').first().innerText()).length > 0, 'numeric model estimate is displayed with profile evidence');
   await radio(page, 'Tumour size', 3).click();
   await radio(page, 'Lymph nodes', 2).click();
   assert.match(await hash(page), /T=3/); assert.match(await hash(page), /N=2/);
   await page.fill('#age-num', '70'); await page.dispatchEvent('#age-num', 'change');
   assert.match(await hash(page), /age=70/);
-  await page.reload(); await page.waitForSelector('.verdict');
+  await page.reload(); await page.waitForSelector('.evidence-summary');
   assert.equal(await radio(page, 'Tumour size', 3).getAttribute('aria-checked'), 'true');
   assert.equal(await page.inputValue('#age-num'), '70');
   await page.click('text=Node-positive, triple negative');
   assert.match(await hash(page), /ER=neg/);
-  const risk = async () => (await page.locator('.verdict').count()) && (await page.locator('.est-big').first().innerText());
+  const risk = async () => (await page.locator('.evidence-summary').count()) && (await page.locator('.est-big').first().innerText());
   assert.ok(await risk(), 'an estimate or a withheld notice is shown');
 });
 
@@ -161,19 +164,45 @@ await test('hospital: a file missing a column is refused with a reason', async p
   fs.rmSync(f, { force: true });
 });
 
-await test('external fairness: synthetic predictions render subgroup metrics and export a report', async page => {
+await test('external fairness: synthetic predictions render intersectional calibration and row-level conformal exports', async page => {
   await go(page, 'fairness');
-  await page.click('button:has-text("Load synthetic example")');
-  await page.waitForSelector('text=/Loaded 900 synthetic rows/');
-  await page.click('button:has-text("Run subgroup fairness audit")');
-  await page.waitForSelector('#fairness-results h2:has-text("Results")', { timeout: 60000 });
+  await page.click('button:has-text("Load 900-row synthetic demonstration")');
+  await page.waitForSelector('text=/Synthetic demonstration loaded/');
+  const referenceFile = path.join(os.tmpdir(), `gdc-lens-reference-${process.pid}.csv`);
+  const referenceRows = ['age,T,N,ER,PR,HER2'];
+  for (let i = 0; i < 120; i++) {
+    referenceRows.push([45 + (i % 30), String(1 + (i % 3)), String(i % 3), i % 4 === 0 ? 'neg' : 'pos', i % 5 === 0 ? 'neg' : 'pos', i % 6 === 0 ? 'unk' : 'neg'].join(','));
+  }
+  fs.writeFileSync(referenceFile, referenceRows.join('\n'));
+  await page.locator('#f-reference').setInputFiles(referenceFile);
+  await page.waitForSelector('text=/Training reference loaded/');
+  await page.click('button:has-text("Run external-model evaluation")');
+  await page.waitForSelector('#fairness-results h2:has-text("External model evaluation")', { timeout: 60000 });
   assert.ok(await page.locator('#fairness-results table').count() >= 1, 'subgroup metric table visible');
-  assert.ok(await page.locator('#fairness-results').innerText().then(t => t.includes('Conformal prediction sets')), 'conformal results section is visible');
-  const [download] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Download JSON report")')]);
-  assert.equal(download.suggestedFilename(), 'gdc_lens_fairness_report.json');
+  assert.ok(await page.locator('#fairness-calibration table').count() >= 1, 'risk-bin calibration table visible');
+  assert.equal(await page.locator('#fairness-calibration figure.fig').count(), 1, 'predicted-versus-observed calibration plot visible');
+  await page.locator('#fairness-calibration button.fig-toggle').click();
+  assert.ok(await page.locator('#fairness-calibration').innerText().then(t => t.includes('95% observed interval')), 'Greenwood uncertainty intervals appear in the calibration table');
+  assert.ok(await page.locator('#fairness-density table').count() >= 1, 'feature-level training/evaluation shift table visible');
+  assert.ok(await page.locator('#fairness-conformal').innerText().then(t => t.includes('Observed coverage')), 'conformal coverage is visible');
+  assert.ok(await page.locator('#fairness-manifest').innerText().then(t => t.includes('SHA-256')), 'reproducibility manifest is visible');
+  assert.ok(await page.locator('#fairness-manifest').innerText().then(t => t.includes('Training-reference SHA-256')), 'training reference fingerprint is visible');
+  const [rowDownload] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Download row-level prediction sets")')]);
+  assert.equal(rowDownload.suggestedFilename(), 'gdc_lens_conformal_prediction_sets.csv');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Download complete JSON report")')]);
+  assert.equal(download.suggestedFilename(), 'gdc_lens_external_audit.json');
   const report = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
   assert.equal(report.report.audit_type, 'ipcw_survival_subgroup_fairness');
-  assert.ok(report.report.groups.length >= 2);
+  assert.ok(report.report.group_columns.includes('ER'));
+  assert.ok(report.report.group_columns.includes('age_band'));
+  assert.ok(report.report.groups.some(g => g.columns.length === 2), 'pairwise subgroup intersection calculated');
+  assert.ok(report.conformal.prediction_sets.length > 0, 'row-level conformal records exported');
+  fs.rmSync(referenceFile, { force: true });
+  assert.match(report.manifest.input.sha256, /^[a-f0-9]{64}$/, 'manifest includes SHA-256 input fingerprint');
+  assert.equal(report.manifest.input.row_count, 900);
+  assert.match(report.manifest.input.training_reference.sha256, /^[a-f0-9]{64}$/, 'manifest includes the training-reference fingerprint');
+  assert.equal(report.manifest.input.training_reference.row_count, 120);
+  assert.equal(report.feature_shift.features.length, 6, 'age and five categorical feature shifts are exported');
 });
 
 await test('live GDC: reads the records and compares with the snapshot', async page => {
@@ -195,7 +224,7 @@ await test('live GDC: falls back to the snapshot when the service is unreachable
   await page.route('https://api.gdc.cancer.gov/**', route => route.abort());
   page.__allowedErrors = ['Failed to load resource', 'net::ERR', 'blocked', 'CORS'];
   await go(page, 'live');
-  await page.waitForSelector('text=/Showing the snapshot recorded when this site was built/', { timeout: 30000 });
+  await page.waitForSelector('text=/The page is showing the repository snapshot recorded/', { timeout: 30000 });
   assert.ok(await page.locator('text=Snapshot values').count() >= 1);
 });
 

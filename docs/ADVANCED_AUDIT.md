@@ -1,6 +1,6 @@
 # Advanced external-model audit extension
 
-**Status:** Implementation added on the `feat/external-survival-fairness` branch. Research prototype only.
+**Status:** Browser and Python implementations are included in the evidence-first innovation branch. Research and evaluation prototype.
 
 This extension adds a browser-local **Fairness** page and a Python API for evaluating externally supplied survival-risk predictions. It does not inspect model weights, retrain the submitted model, or certify a model as safe or fair.
 
@@ -24,11 +24,11 @@ The Python API is `gdclens.advanced_audit.audit_external_survival_predictions`. 
 - Kaplan-Meier observed risk versus mean predicted risk, calibration gap and O/E;
 - survival decision-curve net benefit against treat-all.
 
-The censoring distribution is estimated within each subgroup. IPCW interpretation requires independent censoring within the audited group and adequate support through the horizon. Groups failing minimum N, event, non-event, or censoring-survival support receive an abstention status rather than metric values.
+The censoring distribution is estimated within each subgroup. IPCW interpretation requires independent censoring within the audited group and adequate support through the horizon. Groups below minimum N, event, non-event or censoring-survival support receive a named support status and no subgroup metric values; the overall dataset summary and other supported groups remain available.
 
 ### Centre-cluster bootstrap
 
-Uncertainty intervals resample whole centres, not individual patients. The default is at least eight independent centres and 500 requested replicates. When there are fewer centres, the report retains appropriately labelled descriptive estimates but returns `ABSTAIN_TOO_FEW_INDEPENDENT_CLUSTERS` and no confidence intervals. Six GDC Lens cohorts are not eight independent clusters.
+Uncertainty intervals resample whole centres, not individual patients. The default is at least eight independent centres and 500 requested replicates. When there are fewer centres, the report retains descriptive estimates but does not calculate centre-level confidence intervals. The browser report uses `TOO_FEW_CENTRES_FOR_INTERVAL` for this state. Six GDC Lens cohorts are not eight independent clusters.
 
 The cluster bootstrap quantifies between-centre sampling uncertainty under the resampling design. It does not repair confounding, dependence between centres, non-representative centre selection, or incorrect predictions.
 
@@ -80,3 +80,49 @@ The GitHub Actions workflow installs Chromium and runs the E2E script in CI. A l
 ## 7. Research interpretation
 
 This is an audit aid, not an automated “fair/unfair” verdict. A subgroup metric gap is a signal for human review. Report the underlying counts, confidence intervals when estimable, censoring support, training-reference provenance, held-out-centre design, and limitations. A checkbox or user declaration that predictions were held out is not independently verifiable.
+
+## 8. Intersectional subgroup comparisons and calibration atlas
+
+The browser audit accepts up to three subgroup dimensions. It reports every selected single-variable subgroup and all pairwise intersections among the selected dimensions. For example, choosing ER and age band creates ER-specific, age-band-specific and ER-by-age-band groups. A subgroup is not silently merged with a neighbouring category to force a larger sample.
+
+The overall calibration figure divides predictions into five equal-sized risk bins and plots mean predicted risk against observed Kaplan–Meier mortality. A diagonal reference line marks exact agreement. The plot has a table view with the exact risk range, sample count, event count and early-censored count for each bin. Subgroup-specific calibration-bin tables are also included.
+
+The binning is a descriptive presentation of calibration. With only five bins, it is not a substitute for a flexible smoothed calibration curve and does not remove sampling uncertainty. The plot must be read with the cohort and follow-up counts.
+
+## 9. Row-level conformal export
+
+When a split column provides separate calibration and evaluation groups, the browser exports a row-level prediction-set CSV. It contains the input source-row number, predicted risk, prediction-set label, observed known horizon status, coverage flag and set size. This makes the marginal coverage calculation auditable without exporting patient identifiers or the original patient file.
+
+The row index is the source CSV row number including the header row. It is a traceability aid for the local analysis session; it is not a persistent patient identifier.
+
+## 10. Reproducibility manifest
+
+The browser JSON report contains:
+- audit schema and engine name;
+- UTC generation timestamp;
+- input source type, source row count and file size;
+- SHA-256 fingerprint of the exact input CSV text where Web Crypto is available;
+- the audit configuration, selected subgroup columns and horizon;
+- overall and subgroup calibration bins;
+- subgroup metrics, cluster uncertainty and row-level conformal results.
+
+The input fingerprint can help determine whether two runs used identical input text. It does not anonymise the dataset and it is not an authenticity signature. The source file and patient rows are not embedded in the exported report.
+
+## 11. Feature explanation
+
+The Predict page displays the fitted model's numeric risk estimate with the bootstrap-refit range and the five profile evidence indicators. The evidence indicators are shown as measurements against their pre-specified ranges, not as a substitute for the estimate.
+
+The per-feature explanation decomposes the difference in the fitted Cox linear predictor against the reference profile into age, pT, pN, ER, PR and HER2 terms. The sum of terms is tested against the model's own linear-predictor difference. It is an exact mathematical decomposition of that model, not a causal explanation or treatment effect.
+
+## 12. Feature-level distribution shift
+
+When a separate training-reference CSV is uploaded, GDC Lens reports feature-level differences between the reference and evaluation cohorts:
+- age: difference in means divided by the pooled standard deviation (standardized mean difference);
+- T, N, ER, PR and HER2: total variation distance and square-root Jensen–Shannon divergence on observed category proportions;
+- unseen categories in the evaluation cohort.
+
+The report displays training and evaluation sample sizes, category prevalence, distance measures and unseen levels. These are descriptive covariate-shift summaries. They are not calibrated probabilities of distribution shift, clinical action thresholds or evidence that the model has become invalid. The same training reference is also used by the mixed-kernel profile-density comparison; both methods depend on the reference dataset representing the model's actual training population.
+
+## 13. Calibration uncertainty
+
+Each equal-sized calibration bin includes a Greenwood-based standard error for the Kaplan–Meier observed risk and a displayed 95% normal-approximation interval. This interval is a within-bin descriptive uncertainty summary. It does not account for data-dependent bin boundaries, between-site heterogeneity or multiple comparisons across bins. It should be interpreted alongside the exact number of events, early-censored records and bin sample size.
