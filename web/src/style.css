@@ -283,7 +283,7 @@ blockquote.quote p.use { font-family: var(--font-ui); font-size: 13.5px; line-he
   background: var(--surface-2); color: var(--ink-2);
   font-size: 11.5px; font-weight: 650; line-height: 1.35; white-space: nowrap;
 }
-.evidence-pill.tier-G { border-color: color-mix(in srgb, var(--s3) 38%, var(--rule)); color: var(--s3); }
+.evidence-pill.tier-G { border-color: color-mix(in srgb, var(--s3) 38%, var(--rule)); color: var(--good-ink); }
 .evidence-pill.tier-A { border-color: color-mix(in srgb, var(--s4) 38%, var(--rule)); color: var(--ink-2); }
 .evidence-pill.tier-R { border-color: var(--rule-2); color: var(--ink-2); }
 .impact-panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 18px; }
