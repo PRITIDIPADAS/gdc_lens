@@ -338,11 +338,13 @@ await test('external fairness: synthetic predictions render intersectional calib
   await page.waitForSelector('#fairness-calibration-update h2:has-text("Calibration update laboratory")', { timeout: 15000 });
   await page.waitForSelector('#fairness-disparities h2:has-text("Within-variable subgroup disparity contrasts")', { timeout: 15000 });
   await page.waitForSelector('#fairness-decision-curves h2:has-text("Subgroup decision curves")', { timeout: 15000 });
+  await page.waitForSelector('#fairness-precision-plan h2:has-text("Approximate subgroup precision planning")', { timeout: 15000 });
   assert.ok((await page.locator('#fairness-calibration-update').innerText()).includes('Intercept + slope update'));
   assert.ok((await page.locator('#fairness-calibration').innerText()).includes('Bin 12'), 'custom calibration-bin count is reflected in the atlas');
   assert.ok(await page.locator('#fairness-results table').count() >= 1, 'subgroup metric table visible');
   assert.ok(await page.locator('#fairness-disparities table tbody tr').count() > 0, 'within-variable disparity contrasts are visible');
   assert.ok(await page.locator('#fairness-decision-curves table tbody tr').count() > 0, 'subgroup decision-curve points are visible');
+  assert.ok(await page.locator('#fairness-precision-plan table tbody tr').count() > 0, 'subgroup precision planning is visible');
   assert.ok(await page.locator('#fairness-calibration table').count() >= 1, 'risk-bin calibration table visible');
   assert.equal(await page.locator('#fairness-calibration figure.fig').count(), 1, 'predicted-versus-observed calibration plot visible');
   await page.locator('#fairness-calibration button.fig-toggle').click();
@@ -357,6 +359,7 @@ await test('external fairness: synthetic predictions render intersectional calib
   assert.equal(download.suggestedFilename(), 'gdc_lens_external_audit.json');
   const report = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
   assert.equal(report.report.audit_type, 'ipcw_survival_subgroup_fairness');
+  assert.ok(report.subgroup_precision_plan.groups.length > 0, 'precision planning appears in JSON export');
   assert.equal(report.manifest.run_manifest.schema,'gdclens.run_manifest.v1');
   assert.equal(report.manifest.run_manifest.privacy.patient_level_rows_exported,false);
   assert.equal(report.manifest.run_manifest.software.dependency_versions.vite,'5.4.21');
@@ -366,6 +369,8 @@ await test('external fairness: synthetic predictions render intersectional calib
   assert.ok(report.report.groups.some(g => (g.decision_curve || []).length === 6), 'each estimable subgroup reports the fixed threshold-grid decision curve');
   assert.ok(report.report.within_attribute_contrasts.length > 0, 'within-variable contrasts are calculated');
   assert.ok(report.report.within_attribute_contrasts.some(g => Object.keys(g.holm_adjusted_p_values || {}).length > 0), 'Holm-adjusted p-values are included');
+  assert.ok(report.subgroup_precision_plan.groups.length > 0, 'precision planning appears in JSON export');
+  assert.equal(report.subgroup_precision_plan.target_half_width, 0.05);
   assert.ok(report.conformal.prediction_sets.length > 0, 'row-level conformal records exported');
   fs.rmSync(referenceFile, { force: true });
   assert.match(report.manifest.input.sha256, /^[a-f0-9]{64}$/, 'manifest includes SHA-256 input fingerprint');
