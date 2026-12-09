@@ -70,6 +70,7 @@ export function sharedCsvPreflight(rows, options = {}) {
   if (!time) errors.push('A follow-up time column is required.');
   if (!event) errors.push('An event / censoring status column is required.');
   if (profile === 'fairness' && !risk) errors.push('A predicted-risk probability column is required for the external-model fairness audit.');
+  if (profile === 'fairness' && !site) errors.push('A centre / cluster column is required because this audit estimates uncertainty by resampling whole centres.');
   if (profile === 'hospital') {
     for (const field of ['age','T','N']) if (!mapping[field]) errors.push('The Hospital check requires a patient-level ' + field + ' column.');
   }
