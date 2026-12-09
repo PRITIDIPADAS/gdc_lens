@@ -83,7 +83,7 @@ test('subgroup precision planner applies worst-case binomial margins and cluster
 test('subgroup precision planner validates design assumptions',()=>{
   const report={groups:[]};
   assert.throws(()=>approximateSubgroupPrecisionPlan(report,{targetHalfWidth:0}),/half-width/);
-  assert.throws(()=>approximateSubgroupPrecisionPlan(report,{intraclusterCorrelation:1}),/ICC/);
+  assert.throws(()=>approximateSubgroupPrecisionPlan(report,{intraclusterCorrelation:1}),/Intracluster correlation/);
   assert.throws(()=>approximateSubgroupPrecisionPlan(report,{meanClusterSize:0}),/cluster size/);
   assert.throws(()=>approximateSubgroupPrecisionPlan(report,{minimumCentres:1}),/independent centres/);
 });
