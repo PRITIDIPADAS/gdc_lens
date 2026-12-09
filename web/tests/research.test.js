@@ -258,7 +258,7 @@ test('browser cause-specific Cox matches the shared 700-row Python parity fixtur
   const csv = fs.readFileSync(new URL('../../tests/fixtures/cause_specific_cox_parity.csv', import.meta.url), 'utf8');
   const rows = parseCsv(csv);
   const report = causeSpecificCoxBrowser(rows, {
-    timeCol: 'time_months', eventCol: 'status', causeCol: 'status', covariateCols: ['x'],
+    timeCol: 'time_months', eventCol: 'event', causeCol: 'cause', covariateCols: ['x'],
   });
   assert.deepEqual(report.results.map(result => result.cause), ['breast', 'other']);
   const breast = report.results.find(result => result.cause === 'breast');
