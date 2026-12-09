@@ -2,6 +2,7 @@ import { h, svg, clear, fmt, debounce } from '../lib/dom.js';
 import { loadModel, loadGrid, loadResults } from '../lib/data.js';
 import { figure, xy, SERIES } from '../lib/charts.js';
 import { seg, table } from '../lib/ui.js';
+import { recordPortfolioResult } from '../lib/portfolio.js';
 import { gridIndex, rint, clamp, AGE_MIN, AGE_MAX, profileContributions, oneVariableComparisons } from '../lib/model.js';
 
 const DEFAULTS = { age: 58, T: 2, N: 0, ER: 'pos', PR: 'pos', HER2: 'neg', kappa: 1 };
@@ -199,6 +200,29 @@ export async function render(root, ctx) {
     ));
 
     results.append(contributionPanel(model, p));
+    const saveExplanation = h('button', { class: 'btn quiet', type: 'button', text: 'Add aggregate profile explanation to this tab report', onclick: () => {
+      const detail = profileContributions(model, p);
+      recordPortfolioResult({
+        id: 'predictor-profile', route: 'predict', title: 'User-selected aggregate profile explanation',
+        summary: { saved_by_explicit_user_action: true, patient_input_values_saved: false },
+        metrics: {
+          estimated_3_year_risk: r36, estimated_5_year_risk: r60, estimated_10_year_risk: r120,
+          combined_relative_hazard: detail.combinedRelativeHazard,
+          age_log_hazard_contribution: detail.parts.find(x => x.feature === 'age')?.logHazard,
+          pT_log_hazard_contribution: detail.parts.find(x => x.feature === 'T')?.logHazard,
+          pN_log_hazard_contribution: detail.parts.find(x => x.feature === 'N')?.logHazard,
+          ER_log_hazard_contribution: detail.parts.find(x => x.feature === 'ER')?.logHazard,
+          PR_log_hazard_contribution: detail.parts.find(x => x.feature === 'PR')?.logHazard,
+          HER2_log_hazard_contribution: detail.parts.find(x => x.feature === 'HER2')?.logHazard,
+        },
+        evidence_type: 'user-initiated local model explanation; no profile input values are stored',
+        notes: ['This is a mathematical decomposition of the fitted model, not a causal explanation or treatment recommendation.'],
+      });
+      saveExplanation.textContent = 'Aggregate explanation added to this tab report';
+      saveExplanation.disabled = true;
+    } });
+    results.append(h('div', { class: 'row wrap' }, saveExplanation),
+      h('p', { class: 'small muted', text: 'The profile explanation is included in the cross-page report only after you explicitly add it. Exact age, tumour, node and receptor inputs are not stored.' }));
     const scenarios = oneVariableComparisons(model, p, 36, k);
     results.append(h('div', { class: 'stack scenario-comparison' },
       h('h3', { text: 'Compare one input at a time' }),
