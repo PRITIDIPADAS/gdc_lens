@@ -214,7 +214,7 @@ export async function render(root){
       h('p',{id:'fairness-status',class:'small ink2',role:'status',text:'No audit run yet.'})),
     section('fairness-reference','3. Optional training reference','CSV columns: age, T, N, ER, PR, HER2. Only use actual model-training reference data.',
       h('div',{class:'panel stack'},
-        h('label',{class:'field'},h('span',{text:'Training-reference CSV'}),h('input',{id:'f-reference',type:'file',accept:'.csv,text/csv',onchange:async e=>{try{const f=e.target.files[0];if(f){const raw=await f.text();reference=parseCsv(raw);referenceMeta={bytes:f.size,sha256:await sha256Text(raw),source:'training-reference CSV'};status.textContent='Loaded '+fmt.int(reference.length)+' reference profiles.';}}catch(err){reference=null;status.textContent=String(err.message||err);}}})),
+        h('label',{class:'field'},h('span',{text:'Training-reference CSV'}),h('input',{id:'f-reference',type:'file',accept:'.csv,text/csv',onchange:async e=>{try{const f=e.target.files[0];if(f){const raw=await f.text();reference=parseCsv(raw);referenceMeta={bytes:f.size,sha256:await sha256Text(raw),source:'training-reference CSV'};status.textContent='Training reference loaded · '+fmt.int(reference.length)+' profiles.';}}catch(err){reference=null;status.textContent=String(err.message||err);}}})),
         h('p',{class:'small ink2',text:'The comparison is relative to the model-training reference supplied for this run.'}))),
     h('div',{id:'fairness-output'}),
     h('details',{class:'adv'},h('summary',{text:'Methodology and interpretation'}),h('div',{class:'stack'},
