@@ -121,11 +121,11 @@ Research Lab now runs seeded known-truth scenarios covering baseline, high/very-
 
 Remaining work: parity tests over common scenario fixtures, richer scenario-level diagnostics and sensitivity/decision-utility comparisons; synthetic stress tests do not substitute for new-cohort validation.
 
-**J. Fairness validation expansion — threshold metrics and calibration diagnostics implemented; wider atlas remains.**
+**J. Fairness validation expansion — implemented evaluation and planning tools; independent review remains.**
 
-Research Lab and the Python audit now report IPCW sensitivity, specificity, PPV, NPV and net benefit separately, with calibration intercept/slope diagnostics, support counts, centre- or row-resampling labels and intervals where estimable. Small support and few centres are labelled exploratory or non-estimable rather than treated as precise.
+Research Lab and the Python audit report IPCW sensitivity, specificity, PPV, NPV and net benefit separately, with calibration intercept/slope diagnostics, support counts, centre- or row-resampling labels and intervals where estimable. Fairness now includes subgroup decision curves over a fixed threshold grid; within-variable contrasts against the largest observed category; centre-bootstrap percentile intervals; bootstrap tail probabilities and Holm adjustment by metric family; and CSV exports. Missing subgroup values are retained as an explicit `Missing / not reported` level.
 
-Implemented: subgroup decision curves over a fixed threshold grid; within-variable contrasts against the largest observed category; centre-bootstrap percentile intervals and bootstrap tail probabilities; Holm adjustment by metric family; explicit support counts and CSV exports. The contrasts are exploratory descriptive inference, not simultaneous confidence bands or a fairness certification. Remaining methodological work is independent review of the resampling and p-value procedure, prespecification of a primary disparity family, sample-size planning and evaluation across more representative cohorts. There is no single universal fairness score.
+A precision-planning panel now calculates a conservative worst-case binomial denominator for a user-selected 95% interval half-width, then inflates it by an operator-supplied ICC/mean-cluster-size design effect and the observed known-status/event mix. It is a planning reference, not a power calculation or a promise about IPCW, calibration, discrimination or centre-bootstrap interval width. The disparity contrasts and resampling method still need independent review; intervals are nominal rather than simultaneous. There is no single universal fairness score.
 
 ### P2 — Advanced methods requiring independent methodology review
 
