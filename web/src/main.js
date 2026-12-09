@@ -101,30 +101,42 @@ function parseHash() {
 
 
 function installPageIndex(root) {
-  if (root.querySelector('.research-quick-access')) return;
+  if (root.querySelector('.research-quick-access') || root.querySelector('.page-index')) return;
   let observer = null;
-  const install = () => {
-    if (root.querySelector('.page-index')) return true;
+  let nav = null;
+  let lastSignature = '';
+  const refresh = () => {
     const sections = [...root.querySelectorAll('section.section[id]')]
       .map(section => ({ id: section.id, title: section.querySelector('.section-head h2')?.textContent?.trim() || '' }))
       .filter(item => item.title);
     const pageHead = root.querySelector('.page-head');
-    if (!pageHead || sections.length < 4) return false;
-    const buttons = sections.map(({ id, title }) => h('button', {
-      type: 'button',
-      text: title,
-      onclick: () => document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: 'auto' }),
-    }));
-    pageHead.after(h('nav', { class: 'page-index', 'aria-label': 'On this page' },
-      h('span', { class: 'page-index-label', text: 'On this page' }), ...buttons));
-    return true;
+    if (!pageHead || sections.length < 4) {
+      nav?.remove();
+      nav = null;
+      lastSignature = '';
+      return;
+    }
+    const signature = sections.map(item => item.id + '\u0000' + item.title).join('\u0001');
+    if (!nav) {
+      nav = h('nav', { class: 'page-index', 'aria-label': 'On this page' });
+      pageHead.after(nav);
+    }
+    if (signature !== lastSignature) {
+      lastSignature = signature;
+      nav.replaceChildren(
+        h('span', { class: 'page-index-label', text: 'On this page' }),
+        ...sections.map(({ id, title }) => h('button', {
+          type: 'button',
+          text: title,
+          onclick: () => document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: 'auto' }),
+        })),
+      );
+    }
   };
-  if (install()) return;
+  refresh();
   if (typeof MutationObserver !== 'function') return;
-  observer = new MutationObserver(() => {
-    if (install()) observer.disconnect();
-  });
-  observer.observe(root, { childList: true, subtree: true });
+  observer = new MutationObserver(refresh);
+  observer.observe(root, { childList: true, subtree: true, characterData: true });
   registerPageCleanup(() => observer?.disconnect(), root);
 }
 
