@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCsv, knownHorizonLabel, auditSurvivalSubgroups, splitConformal, profileDensitySupport } from '../src/lib/external-audit.js';
+import { parseCsv, knownHorizonLabel, auditSurvivalSubgroups, calibrationBins, splitConformal, profileDensitySupport } from '../src/lib/external-audit.js';
 
 function rows(n=900, centres=10) {
   let seed=4;
@@ -27,7 +27,7 @@ test('horizon labeler excludes censoring before the outcome horizon',()=>{
 
 test('IPCW subgroup audit reports time-dependent discrimination and calibration',()=>{
   const r=auditSurvivalSubgroups(rows(),{riskCol:'risk_36m',timeCol:'time_months',eventCol:'event',groupCol:'ER',clusterCol:'site',horizon:36,minN:30,minEvents:5,minNonevents:5,dcaThreshold:.1,bootstrapReplicates:100,minClusters:8});
-  const supported=r.groups.filter(g=>g.status==='SUPPORTED_FOR_DESCRIPTIVE_AUDIT');
+  const supported=r.groups.filter(g=>g.status==='METRICS_AVAILABLE');
   assert.ok(supported.length>=2);
   assert.ok(Number.isFinite(supported[0].metrics.td_auc));
   assert.ok(Number.isFinite(supported[0].metrics.observed_expected_ratio));
@@ -36,9 +36,9 @@ test('IPCW subgroup audit reports time-dependent discrimination and calibration'
 
 test('cluster intervals abstain with only six centres',()=>{
   const r=auditSurvivalSubgroups(rows(900,6),{riskCol:'risk_36m',timeCol:'time_months',eventCol:'event',groupCol:'ER',clusterCol:'site',horizon:36,minN:30,minEvents:5,minNonevents:5,dcaThreshold:.1,bootstrapReplicates:25,minClusters:8});
-  const supported=r.groups.filter(g=>g.status==='SUPPORTED_FOR_DESCRIPTIVE_AUDIT');
+  const supported=r.groups.filter(g=>g.status==='METRICS_AVAILABLE');
   assert.ok(supported.length);
-  assert.equal(supported[0].cluster_bootstrap.status,'ABSTAIN_TOO_FEW_INDEPENDENT_CLUSTERS');
+  assert.equal(supported[0].cluster_bootstrap.status,'TOO_FEW_CENTRES_FOR_INTERVAL');
   assert.deepEqual(supported[0].cluster_bootstrap.intervals_95,{});
 });
 
@@ -57,4 +57,34 @@ test('mixed-kernel density estimator reports unseen categories',()=>{
   assert.ok(['SUPPORTED_DENSITY','LOW_TRAINING_DENSITY'].includes(result[0].status));
   const query={...reference[0],ER:'category-not-in-reference'};
   assert.equal(profileDensitySupport(reference,[query])[0].status,'UNSEEN_CATEGORY');
+});
+
+
+test('intersectional subgroup audit includes single-variable and paired groups',()=>{
+  const r=auditSurvivalSubgroups(rows(1800,10),{
+    riskCol:'risk_36m',timeCol:'time_months',eventCol:'event',
+    groupCol:'ER',group2Col:'age_band',clusterCol:'site',horizon:36,
+    minN:15,minEvents:2,minNonevents:2,dcaThreshold:.1,bootstrapReplicates:50,minClusters:8,
+  });
+  assert.ok(r.group_columns.includes('ER'));
+  assert.ok(r.group_columns.includes('age_band'));
+  assert.ok(r.groups.some(g=>g.columns.length===2 && g.group.includes(' × ')));
+  assert.ok(r.groups.some(g=>g.columns.length===1));
+});
+
+test('risk-bin calibration reports observed KM risk and retains every row',()=>{
+  const data=rows(300,10);
+  const bins=calibrationBins(data,{riskCol:'risk_36m',timeCol:'time_months',eventCol:'event',horizon:36},5);
+  assert.equal(bins.length,5);
+  assert.equal(bins.reduce((n,b)=>n+b.n,0),data.length);
+  assert.ok(bins.every(b=>Number.isFinite(b.mean_predicted)&&Number.isFinite(b.observed_km)));
+});
+
+test('conformal export contains a traceable row-level prediction set per known-status evaluation record',()=>{
+  const data=rows(1200,10);
+  const c=splitConformal(data,{riskCol:'risk_36m',timeCol:'time_months',eventCol:'event',horizon:36});
+  assert.equal(c.status,'FITTED');
+  assert.ok(c.prediction_sets.length>0);
+  assert.ok(c.prediction_sets.every(x=>x.source_row>=2 && ['both','event_by_horizon','event_free_through_horizon','empty'].includes(x.prediction_set)));
+  assert.equal(c.prediction_sets.filter(x=>x.covered).length/c.prediction_sets.length,c.empirical_coverage);
 });
