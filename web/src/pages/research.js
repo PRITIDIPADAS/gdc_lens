@@ -1,12 +1,13 @@
 import { h, fmt, download, clear } from '../lib/dom.js';
 import { section, note, table } from '../lib/ui.js';
 import {
-  preflightResearchRows, ipcwThresholdAudit, aalenJohansenBrowser,
+  preflightResearchRows, ipcwThresholdAudit, aalenJohansenBrowser, causeSpecificCoxBrowser,
   focusedConformalBrowser, deterministicTransportStress,
   buildResearchReport, reportHtml,
 } from '../lib/research.js';
 import { parseCsv } from '../lib/external-audit.js';
 import { getPortfolioResults, buildPortfolioReport, portfolioReportHtml, portfolioReportCsv, recordPortfolioResult, clearPortfolioResults } from '../lib/portfolio.js';
+import { sharedCsvPreflight } from '../lib/intake.js';
 
 const number = (id, fallback) => {
   const el=document.getElementById(id), value=Number(el?.value);
@@ -21,8 +22,8 @@ const metricRows = (result) => Object.entries(result||{}).map(([k,v])=>[k,typeof
 const csv = rows => rows.map(r=>r.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\n');
 
 export async function render(root) {
-  let sourceRows=null, rawText='', inputBytes=null, fileName='', preflight=null, provenance=null;
-  let competing=null, conformal=null, fairness=null, stress=null, report=null;
+  let sourceRows=null, rawText='', inputBytes=null, fileName='', preflight=null, sharedPreflight=null, provenance=null;
+  let competing=null, causeSpecific=null, conformal=null, fairness=null, stress=null, report=null;
   const output=h('div',{id:'research-output',class:'stack','aria-live':'polite'});
   const file=h('input',{id:'research-file',type:'file',accept:'.csv,text/csv'});
   const status=h('p',{id:'research-file-status',class:'small ink2',role:'status',text:'Choose a de-identified CSV. The file stays in this browser tab.'});
@@ -37,7 +38,8 @@ export async function render(root) {
       field('Fixed horizon (months)','r-horizon','36','number'),
       field('Predicted risk column (optional until fairness analysis)','r-risk',''),
       field('Centre / site column (optional)','r-site',''),
-      field('Competing-event cause column (required for CIF)','r-cause',''),
+      field('Competing-event cause column (required for CIF / Cox)','r-cause',''),
+      field('Cause-specific Cox covariates (numeric / one-hot)','r-cause-covariates','age,T,N'),
       field('Out-of-sample observation propensity column','r-propensity',''),
       field('Externally trained lower-bound columns','r-lpb',''),
       field('Subgroup columns (comma separated)','r-groups',''),
@@ -54,6 +56,7 @@ export async function render(root) {
     h('h2',{text:'Research analyses'}),
     h('div',{class:'grid2'},
       h('div',{class:'stack'},h('b',{text:'Competing risks'}),h('p',{class:'small ink2',text:'Aalen–Johansen cumulative incidence. Competing causes remain events, not censoring.'}),h('button',{class:'btn',type:'button',text:'Calculate cumulative incidence',onclick:runCompeting})),
+      h('div',{class:'stack'},h('b',{text:'Cause-specific Cox models'}),h('p',{class:'small ink2',text:'Fit a separate cause-specific hazard model for each event cause. Competing causes are censored at their event time; categorical predictors must be one-hot encoded.'}),h('button',{class:'btn',type:'button',text:'Fit cause-specific Cox models',onclick:runCauseSpecific})),
       h('div',{class:'stack'},h('b',{text:'Censoring-aware conformal lower bounds'}),h('p',{class:'small ink2',text:'Focused general-right-censoring calibration. Requires out-of-sample observation propensities and candidate bounds from a separately trained survival model.'}),h('button',{class:'btn',type:'button',text:'Calibrate survival lower bounds',onclick:runConformal})),
       h('div',{class:'stack'},h('b',{text:'Subgroup threshold fairness'}),h('p',{class:'small ink2',text:'IPCW sensitivity, specificity, PPV, NPV, net benefit and cluster-resampled intervals.'}),h('button',{class:'btn',type:'button',text:'Run subgroup fairness audit',onclick:runFairness})),
       h('div',{class:'stack'},h('b',{text:'Deterministic transport stress lab'}),h('p',{class:'small ink2',text:'Known-truth synthetic stress scenarios for censoring, case mix, baseline hazard, centre effects, informative censoring and missingness.'}),h('div',{class:'grid2'},field('Simulation N','r-stress-n','600','number'),field('Replicates','r-stress-reps','30','number'),field('Seed','r-stress-seed','20261210','number')),h('button',{class:'btn',type:'button',text:'Run deterministic stress test',onclick:runStress}))),
@@ -122,13 +125,14 @@ export async function render(root) {
       setDefault('r-risk',first(['risk_36m','risk','predicted_risk']));
       setDefault('r-site',first(['site','centre','center','hospital']));
       setDefault('r-cause',first(['cause','cause_of_death','event_cause']));
+      setDefault('r-cause-covariates',['age','T','N'].filter(x=>headers.includes(x)).join(','));
       setDefault('r-propensity',first(['p_event_observed','event_propensity','prob_event_observed']));
       setDefault('r-lpb',headers.filter(h=>/^lpb[_-]?\d/i.test(h)).join(','));
       setDefault('r-groups',['ER','stage'].filter(x=>headers.includes(x)).join(','));
-      for(const id of ['r-time','r-unit','r-event','r-risk','r-site','r-cause','r-propensity','r-lpb','r-groups']){
+      for(const id of ['r-time','r-unit','r-event','r-risk','r-site','r-cause','r-cause-covariates','r-propensity','r-lpb','r-groups']){
         const el=document.getElementById(id);el?.addEventListener('input',()=>{el.dataset.userEdited='true';},{once:true});
       }
-      preflight=null;report=null;output.replaceChildren();
+      preflight=null;sharedPreflight=null;report=null;causeSpecific=null;output.replaceChildren();
     }catch(err){sourceRows=null;rawText='';status.textContent='CSV could not be parsed: '+String(err.message||err);}
   });
 
@@ -141,7 +145,7 @@ export async function render(root) {
   }
   function updateReport(){
     report=buildResearchReport({
-      preflight,provenance,competingRisks:competing,conformal,fairness,stress,
+      preflight,provenance,competingRisks:competing,causeSpecificCox:causeSpecific,conformal,fairness,stress,
       configuration:{model_identifier:selected('r-model-id'),time_column:selected('r-time'),event_column:selected('r-event'),time_unit:selected('r-unit'),horizon_months:number('r-horizon',36),risk_column:selected('r-risk')||preflight?.mapping?.risk||null,site_column:selected('r-site')||preflight?.mapping?.site||null,cause_column:selected('r-cause')||preflight?.mapping?.cause||null,propensity_column:selected('r-propensity')||preflight?.mapping?.propensity||null,candidate_lower_bound_columns:selected('r-lpb').split(',').map(x=>x.trim()).filter(Boolean),subgroup_columns:selected('r-groups').split(',').map(x=>x.trim()).filter(Boolean),threshold:number('r-threshold',.1),fairness_bootstrap_replicates:number('r-fair-bootstrap',100),transport_n:number('r-stress-n',600),transport_replicates:number('r-stress-reps',30),seed:number('r-stress-seed',20261210)},
     });
   }
@@ -154,6 +158,7 @@ export async function render(root) {
   function renderPreflight(){
     output.replaceChildren();
     if(!preflight)return;
+    if(sharedPreflight)output.append(preflightPanel(sharedPreflight,'research-shared-preflight'));
     const s=preflight.summary||{};
     output.append(section('research-preflight','Data preflight',preflight.status+' · time unit '+(preflight.time_unit||'unresolved')+'.',
       h('div',{class:'metric-grid'},
@@ -173,7 +178,7 @@ export async function render(root) {
       if(response.ok)modelHash=await digest(await response.arrayBuffer());
     }catch{}
     provenance={
-      schema:'gdclens.provenance.v2',generated_at:new Date().toISOString(),app_version:'1.1.0',
+      schema:'gdclens.provenance.v3',generated_at:new Date().toISOString(),app_version:'1.1.0',
       git_commit:import.meta.env?.VITE_GIT_COMMIT||null,
       model:{
         audited_model_identifier:selected('r-model-id'),
@@ -182,8 +187,8 @@ export async function render(root) {
         bundled_reference:{artifact:'GDC Lens model.json',sha256:modelHash},
       },
       input:{byte_length:inputBytes?.byteLength??null,sha256:inputHash},
-      configuration:{...options(),input_mapping:preflight?.mapping||null,cause_column:selected('r-cause')||preflight?.mapping?.cause||null,propensity_column:selected('r-propensity')||preflight?.mapping?.propensity||null,lower_bound_columns:selected('r-lpb').split(',').map(x=>x.trim()).filter(Boolean),subgroup_columns:selected('r-groups').split(',').map(x=>x.trim()).filter(Boolean),decision_threshold:number('r-threshold',.1),fairness_bootstrap_replicates:number('r-fair-bootstrap',100),transport_n:number('r-stress-n',600),transport_replicates:number('r-stress-reps',30)},
-      metric_definitions:{competing_risks:'Aalen-Johansen cumulative incidence',survival_conformal:'Focused empirical selector for supplied lower bounds under general right-censoring assumptions',fairness:'IPCW threshold performance and calibration diagnostics with centre- or row-resampling',stress:'Deterministic synthetic known-truth Monte Carlo; quantiles are not population confidence intervals'},
+      configuration:{...options(),shared_preflight_schema:sharedPreflight?.schema||null,shared_preflight_status:sharedPreflight?.status||null,input_mapping:preflight?.mapping||null,cause_column:selected('r-cause')||preflight?.mapping?.cause||null,propensity_column:selected('r-propensity')||preflight?.mapping?.propensity||null,lower_bound_columns:selected('r-lpb').split(',').map(x=>x.trim()).filter(Boolean),subgroup_columns:selected('r-groups').split(',').map(x=>x.trim()).filter(Boolean),decision_threshold:number('r-threshold',.1),fairness_bootstrap_replicates:number('r-fair-bootstrap',100),transport_n:number('r-stress-n',600),transport_replicates:number('r-stress-reps',30)},
+      metric_definitions:{competing_risks:'Aalen-Johansen cumulative incidence',cause_specific_cox:'Breslow-tie Cox proportional hazards per event cause; competing causes censored at occurrence',survival_conformal:'Focused empirical selector for supplied lower bounds under general right-censoring assumptions',fairness:'IPCW threshold performance and calibration diagnostics with centre- or row-resampling',stress:'Deterministic synthetic known-truth Monte Carlo; quantiles are not population confidence intervals'},
       random_seeds:{transport:number('r-stress-seed',20261210),fairness:number('r-stress-seed',20261210)},
       software:{engine:'GDC Lens browser Research Lab',version:'1.1.0',git_commit:import.meta.env?.VITE_GIT_COMMIT||null,browser:navigator.userAgent,language:navigator.language||null,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||null,hash_algorithm:'SHA-256'},
       privacy:{raw_rows_included:false,direct_identifiers_included:false,hash_is_anonymisation:false},
@@ -193,16 +198,17 @@ export async function render(root) {
   function runPreflight(){
     try{
       ensureData();
+      sharedPreflight=sharedCsvPreflight(sourceRows,{...options(),profile:'research'});
       preflight=preflightResearchRows(sourceRows,options());
       renderPreflight();
-      status.textContent='Preflight '+preflight.status+'. No patient rows were exported.';
-      if(preflight.status==='READY'||preflight.status==='REVIEW') buildProvenance().then(()=>updateReport()).catch(err=>{status.textContent='Preflight '+preflight.status+'. Provenance unavailable: '+String(err.message||err);});
+      status.textContent='Shared preflight '+sharedPreflight.status+'; Research preflight '+preflight.status+'. No patient rows were exported.';
+      if(preflight.status!=='BLOCKED'&&sharedPreflight.status!=='BLOCKED') buildProvenance().then(()=>updateReport()).catch(err=>{status.textContent='Preflight is complete but provenance is unavailable: '+String(err.message||err);});
     }catch(err){output.replaceChildren(note(String(err.message||err),'warn'));}
   }
   function requireReady(){
     ensureData();
-    if(!preflight)runPreflight();
-    if(!preflight||preflight.status==='BLOCKED')throw new Error('Resolve the blocked data preflight before analysis.');
+    if(!preflight||!sharedPreflight)runPreflight();
+    if(!preflight||preflight.status==='BLOCKED'||!sharedPreflight||sharedPreflight.status==='BLOCKED')throw new Error('Resolve the blocked shared and research data preflight before analysis.');
     return preflight.records;
   }
   function renderAnalysis(title,description,rows){
@@ -224,6 +230,29 @@ export async function render(root) {
         note('This is descriptive cumulative incidence. It is not a Fine–Gray regression model and does not establish causal effects or cancer-specific mortality unless the cause coding supports that endpoint.')));
     }catch(err){output.append(note('Competing-risk analysis: '+String(err.message||err),'warn'));}
   }
+  function runCauseSpecific(){
+    try{
+      const records=requireReady();
+      const causeCol=selected('r-cause')||preflight.mapping.cause;
+      if(!causeCol)throw new Error('Map a cause-of-death / event-cause column before cause-specific Cox fitting.');
+      const covariateCols=selected('r-cause-covariates').split(',').map(value=>value.trim()).filter(Boolean);
+      if(!covariateCols.length)throw new Error('Choose at least one numeric or one-hot encoded covariate.');
+      causeSpecific=causeSpecificCoxBrowser(records,{timeCol:'__time',eventCol:selected('r-event'),causeCol,covariateCols});
+      updateReport();
+      const rows=causeSpecific.results.flatMap(result=>(result.coefficients||[]).map(coef=>[
+        result.cause,result.status,fmt.int(result.n),fmt.int(result.cause_events),fmt.int(result.competing_events_censored),
+        coef.feature,coef.status,fmt.num(coef.log_hazard_ratio,3),fmt.num(coef.hazard_ratio,3),
+        coef.hr_95_lower==null?'not estimable':fmt.num(coef.hr_95_lower,3),coef.hr_95_upper==null?'not estimable':fmt.num(coef.hr_95_upper,3),
+      ]));
+      output.append(section('research-cause-specific-cox','Cause-specific Cox models',
+        'One Cox proportional-hazards model per event cause. Competing causes are censored at their event time.',
+        h('div',{class:'metric-grid'},tile('Records',fmt.int(records.length)),tile('Event causes',fmt.int(causeSpecific.results.length)),tile('Covariates',fmt.int(covariateCols.length)),tile('Time scale','Months')),
+        table(['Cause','Fit status','N','Cause events','Competing events censored','Covariate','Coefficient status','Log-HR','Hazard ratio','95% lower','95% upper'],rows,{caption:'Cause-specific Cox hazard ratios',left:[0,5]}),
+        ...causeSpecific.interpretation.map(message=>note(message))));
+      status.textContent='Cause-specific Cox models fitted where event support allowed estimation.';
+    }catch(err){output.append(note('Cause-specific Cox: '+String(err.message||err),'warn'));}
+  }
+
   function parseCauseStatus(eventValue,causeValue){
     const e=String(eventValue??'').trim().toLowerCase();
     if(['0','0.0','alive','censored','no','false'].includes(e))return '0';
@@ -307,6 +336,12 @@ export async function render(root) {
     (report.competing_risks?.causes||[]).forEach(c=>Object.entries(report.competing_risks.cumulative_incidence_at_horizons||{}).forEach(([horizon,values])=>rows.push(['competing risks',c,'cumulative_incidence_'+horizon,values[c]])));
     (report.transport_stress?.scenarios||[]).forEach(s=>Object.entries(s.summary||{}).forEach(([k,v])=>rows.push(['transport stress',s.scenario,k,v.mean])));
     (report.censoring_aware_conformal?.candidates||[]).forEach(c=>rows.push(['survival conformal',c.column,'weighted_miscoverage',c.weighted_miscoverage]));
+    (report.cause_specific_cox?.results||[]).forEach(result=>(result.coefficients||[]).forEach(coef=>{
+      rows.push(['cause-specific Cox',result.cause,'log_hazard_ratio_'+coef.feature,coef.log_hazard_ratio]);
+      rows.push(['cause-specific Cox',result.cause,'hazard_ratio_'+coef.feature,coef.hazard_ratio]);
+      rows.push(['cause-specific Cox',result.cause,'hr_95_lower_'+coef.feature,coef.hr_95_lower]);
+      rows.push(['cause-specific Cox',result.cause,'hr_95_upper_'+coef.feature,coef.hr_95_upper]);
+    }));
     download('gdc_lens_research_metrics.csv',csv(rows),'text/csv;charset=utf-8');
   }
   function downloadDictionary(){
