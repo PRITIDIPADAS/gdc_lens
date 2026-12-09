@@ -71,6 +71,20 @@ export async function render(root) {
     if(!entries.length){portfolioSummary.append(note('No aggregate results are saved in this tab yet. Visit the Overview, Evidence, Hospital or Fairness pages and run their analyses.'));return;}
     portfolioSummary.append(note(entries.length+' section(s) saved in this browser tab. Patient-level rows, profile inputs and direct-identifier values are excluded.'));
     portfolioSummary.append(table(['Section','Source page','Recorded'],entries.map(item=>[item.title,item.route,new Date(item.recorded_at).toLocaleString()]),{caption:'Saved cross-page report sections',left:[0]}));
+    const evaluations=entries.filter(item=>item.evaluation_summary?.schema==='gdclens.evaluation_summary.v1');
+    if(evaluations.length){
+      portfolioSummary.append(h('h3',{text:'Source-separated evaluation atlas'}));
+      portfolioSummary.append(note('Each row preserves its own model, population, endpoint, horizon and validation design. Estimates are not pooled across different datasets or estimands.'));
+      portfolioSummary.append(table(
+        ['Source','Model','Target population','Endpoint / horizon','Validation design','Aggregate estimates'],
+        evaluations.map(item=>{
+          const value=item.evaluation_summary;
+          const estimates=Object.entries(value.estimates||{}).map(([key,metric])=>key.replaceAll('_',' ')+': '+String(metric)).join('; ');
+          return [item.title,value.model_identifier,value.population,value.endpoint+' · '+(value.horizon_months==null?'horizon not specified':value.horizon_months+' months'),value.validation_design,estimates];
+        }),
+        {caption:'Separate source-specific evaluation summaries; no cross-source pooling',left:[0,1]},
+      ));
+    }
   }
   function currentPortfolioReport(){return buildPortfolioReport({appVersion:RUN_MANIFEST_BUILD.appVersion,gitCommit:RUN_MANIFEST_BUILD.gitCommit});}
   const portfolioPanel=h('div',{id:'research-portfolio',class:'panel stack'},
