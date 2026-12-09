@@ -360,7 +360,7 @@ export function causeSpecificCoxBrowser(rows,{timeCol,eventCol,causeCol,covariat
     if(event==null)throw new Error('Event status must be coded 0/1 or an accepted Alive/Dead label.');
     if(event===0){status.push('0');continue;}
     const cause=String(row[causeCol]??'').trim();
-    if(!cause)throw new Error('Every event row must have a non-empty cause label.');
+    if(!cause||['0','0.0','alive','living','censored','none',''].includes(cause.toLowerCase()))throw new Error('Every event row must have a non-empty event-cause label; censoring tokens are not causes.');
     status.push(cause);if(!causes.includes(cause))causes.push(cause);
   }
   causes.sort((a,b)=>a.localeCompare(b));
