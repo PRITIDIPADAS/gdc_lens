@@ -72,6 +72,51 @@ const radio = (page, group, v) => page.locator(`[role=radiogroup][aria-label="${
 
 const browser = await chromium.launch();
 
+await test('shared CSV preflight is applied to Hospital and Fairness before analysis', async page => {
+  await go(page, 'hospital');
+  await page.getByRole('button', { name: 'Use the example file' }).click();
+  await page.waitForSelector('#hospital-shared-preflight');
+  const hospitalPreflight = await page.locator('#hospital-shared-preflight').innerText();
+  assert.match(hospitalPreflight, /READY|REVIEW/);
+  assert.match(hospitalPreflight, /Rows[\s\S]*1,500/);
+  assert.match(hospitalPreflight, /Known at horizon/);
+
+  await go(page, 'fairness');
+  await page.getByRole('button', { name: /Load 900-row synthetic demonstration/i }).click();
+  await page.waitForSelector('#fairness-shared-preflight');
+  const fairnessPreflight = await page.locator('#fairness-shared-preflight').innerText();
+  assert.match(fairnessPreflight, /READY|REVIEW/);
+  assert.match(fairnessPreflight, /900/);
+  assert.match(fairnessPreflight, /Column map and data dictionary/);
+});
+
+await test('cross-page portfolio report collects aggregate Overview and Evidence results', async page => {
+  await go(page, 'overview');
+  await page.getByRole('heading', { name: /Does a breast-cancer prognosis model hold up/i }).waitFor();
+  await go(page, 'evidence');
+  await page.getByRole('heading', { name: 'What the evidence shows', level: 1 }).waitFor();
+  await go(page, 'research');
+  await page.getByRole('heading', { name: 'Cross-page research report', level: 2 }).waitFor();
+  const summary = page.locator('#portfolio-summary');
+  await summary.getByText('Held-out multi-cohort study evidence').waitFor();
+  await summary.getByText('Held-out site evidence analysis').waitFor();
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download portfolio JSON' }).click(),
+  ]);
+  const body = fs.readFileSync(await download.path(), 'utf8');
+  const report = JSON.parse(body);
+  assert.equal(report.schema, 'gdclens.portfolio_report.v1');
+  assert.equal(report.privacy.patient_level_rows_exported, false);
+  assert.ok(report.results.some(x => x.route === 'overview'));
+  assert.ok(report.results.some(x => x.route === 'evidence'));
+  assert.ok(!body.includes('patient_id'));
+  assert.ok(!body.includes('profile_inputs'));
+});
+
+await test('installable app shell supports an offline research demo', async (page, context) => {
+
 
 await test('overview: judges see the central result, data and research boundaries immediately', async page => {
   await go(page, 'overview');
