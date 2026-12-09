@@ -325,6 +325,7 @@ export async function render(root) {
         id: 'hospital', route: 'hospital', title: 'Local hospital cohort check',
         summary: { rows_read: report.read, patients_used: A.n, deaths_observed: A.deaths, median_followup_months: A.followup, known_status_fraction_36m: A.known36 },
         metrics: { uno_c: A.c.est, uno_c_bootstrap_sd: sd, observed_mortality_36m: A.km?.[36]?.est, mean_model_risk_36m: A.meanPred?.[36] },
+        evaluation_summary:{schema:'gdclens.evaluation_summary.v1',kind:'local_cohort_transport_audit',model_identifier:'GDC Lens clinical Cox model '+String(model.version||'bundled'),population:'Locally uploaded patient-level cohort (browser-local)',endpoint:'All-cause overall survival',horizon_months:36,validation_design:'Local retrospective cohort evaluation with 200 bootstrap resamples for discrimination uncertainty',censoring_method:'Kaplan–Meier calibration and censoring-aware Uno concordance',estimates:{patients_used:A.n,deaths_observed:A.deaths,uno_c:A.c.est,uno_c_bootstrap_sd:sd,observed_mortality_36m:A.km?.[36]?.est??null,mean_model_risk_36m:A.meanPred?.[36]??null}},
         evidence_type: 'locally analysed patient-level cohort; only aggregate summaries are retained in this tab',
         run_manifest: runManifest,
         notes: ['Local results are specific to the uploaded cohort and do not establish prospective performance.', 'The uploaded file and patient-level rows are not written to the portfolio report.'],
