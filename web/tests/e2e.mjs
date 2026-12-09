@@ -354,6 +354,44 @@ await test('external fairness: synthetic predictions render intersectional calib
   assert.equal(report.feature_shift.features.length, 6, 'age and five categorical feature shifts are exported');
 });
 
+await test('Fairness retains missing subgroup values as an explicit analysis category', async page => {
+  await go(page, 'fairness');
+  let seed=20261210;
+  const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+  const lines=['time_months,event,risk_36m,site,ER,age_band,stage'];
+  for(let i=0;i<1200;i++){
+    const missing=i%5===0;
+    const er=missing?'':(i%2===0?'pos':'neg');
+    const hazard=er==='neg'?.018:.014;
+    const eventTime=-Math.log(Math.max(.0001,random()))/hazard;
+    const censorTime=-Math.log(Math.max(.0001,random()))/.004;
+    const time=Math.min(eventTime,censorTime);
+    const event=eventTime<=censorTime?1:0;
+    const risk=er==='neg'?.40:er==='pos'?.30:.34;
+    lines.push([time.toFixed(4),event,risk,'Centre-'+(i%10),er,(i%3===0?'45-59':'60+'),(i%3===0?'II':'III')].join(','));
+  }
+  const source=path.join(os.tmpdir(),`gdc-lens-missing-groups-${process.pid}.csv`);
+  fs.writeFileSync(source,lines.join('\\n'));
+  await page.locator('#fairness-file').setInputFiles(source);
+  await page.waitForFunction(()=>document.querySelector('#fairness-load')?.textContent.includes('Loaded'));
+  await page.locator('#f-groups').fill('ER');
+  await page.locator('#f-bootstrap').fill('50');
+  await page.getByRole('button',{name:'Run external-model evaluation'}).click();
+  await page.waitForSelector('#fairness-results h2:has-text("External model evaluation")',{timeout:60000});
+  const preflight=await page.locator('#fairness-shared-preflight').innerText();
+  assert.match(preflight,/REVIEW/);
+  assert.match(preflight,/Missing \/ not reported/);
+  const tableText=await page.locator('#fairness-results').innerText();
+  assert.match(tableText,/ER=Missing \/ not reported/);
+  const [download]=await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button',{name:'Download complete JSON report'}).click(),
+  ]);
+  const report=JSON.parse(fs.readFileSync(await download.path(),'utf8'));
+  assert.ok(report.report.groups.some(group=>group.group==='ER=Missing / not reported'));
+  assert.equal(report.report.summary.n_rows,1200);
+});
+
 await test('research lab: local preflight, survival methods, fairness, stress and exports', async page => {
   await go(page, 'research');
   let state=20261210;
