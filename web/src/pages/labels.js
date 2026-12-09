@@ -4,6 +4,7 @@ import { figure, forest, xy, bars, niceTicks, SERIES } from '../lib/charts.js';
 import { seg, table, section } from '../lib/ui.js';
 import { labelEstimators, mulberry32, simulateOnce } from '../lib/stats.js';
 import { recordPortfolioResult } from '../lib/portfolio.js';
+import { createRunManifest } from '../lib/manifest.js';
 
 const GROUPS = ['TCGA', 'METABRIC (all)', 'M1', 'M2', 'M3', 'M4', 'M5'];
 const GNAME = { TCGA: 'TCGA-BRCA (GDC)', 'METABRIC (all)': 'METABRIC, all five cohorts', M1: 'METABRIC cohort 1', M2: 'METABRIC cohort 2', M3: 'METABRIC cohort 3', M4: 'METABRIC cohort 4', M5: 'METABRIC cohort 5' };
@@ -182,6 +183,7 @@ export async function render(root) {
     summary:{cohorts_with_estimable_bias:res.label_bias.filter(r=>r.horizon===36&&Number.isFinite(r.bias_naive)).length,tcga_unknown_36m:t?.unknown_status,metabric_unknown_36m:m?.unknown_status},
     metrics:{tcga_naive_mortality_36m:t?.naive,tcga_kaplan_meier_mortality_36m:t?.km,tcga_dropped_mortality_36m:t?.drop,metabric_naive_mortality_36m:m?.naive,metabric_kaplan_meier_mortality_36m:m?.km},
     evidence_type:'precomputed retrospective cohort analysis',
+    run_manifest:createRunManifest({route:'labels',engine:'browser-rendered censoring-bias analysis',sourceKind:'repository-held-out cohort results',sourceRows:res.cohorts.reduce((sum,item)=>sum+(item.n||0),0),configuration:{horizon_months:36,estimators:['Kaplan-Meier','naive censored-as-alive','drop early censored']}}),
     notes:['Censoring before the horizon is not a known non-event. These are cohort-level retrospective estimates.'],
   });
   root.append(h('div', { class: 'wrap' },
