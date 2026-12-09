@@ -530,6 +530,43 @@ await test('methods: the audit is re-derived in the browser', async page => {
   assert.ok(await page.locator('blockquote.quote').count() >= 10, 'published statements are listed');
 });
 
+await test('phone navigation shows all nine routes in an unobstructed three-by-three grid', async page => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await go(page, 'overview');
+  const nav = page.getByRole('navigation', { name: 'Sections' });
+  assert.equal(await nav.locator('a').count(), 9, 'all nine destinations remain directly visible');
+  const layout = await nav.evaluate(el => ({
+    columns: getComputedStyle(el).gridTemplateColumns.split(' ').length,
+    rows: new Set([...el.querySelectorAll('a')].map(a => Math.round(a.getBoundingClientRect().top))).size,
+    targets: [...el.querySelectorAll('a')].map(a => { const r=a.getBoundingClientRect(); return { width:r.width, height:r.height, visible:r.width>0 && r.height>0 }; }),
+  }));
+  assert.equal(layout.columns, 3);
+  assert.equal(layout.rows, 3);
+  assert.ok(layout.targets.every(t => t.visible && t.width >= 90 && t.height >= 38), 'each route has a usable tap target');
+  assert.equal(await page.locator('#top').evaluate(el => getComputedStyle(el).position), 'relative', 'navigation does not overlay page content');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no horizontal overflow');
+});
+
+await test('Research Lab jump access reaches every analysis and report without changing route', async page => {
+  await go(page, 'research');
+  const nav = page.getByRole('navigation', { name: 'Research Lab quick access' });
+  assert.equal(await nav.getByRole('button').count(), 8);
+  const targets = ['research-intake','research-action-competing','research-action-cox','research-action-conformal','research-action-fairness','research-action-stress','research-report-studio','research-portfolio'];
+  for (const id of targets) assert.equal(await page.locator('#' + id).count(), 1, id + ' target exists');
+  const routeBefore = await page.evaluate(() => location.hash);
+  await nav.getByRole('button', { name: 'Cause-specific Cox' }).click();
+  await page.waitForFunction(() => {
+    const el = document.getElementById('research-action-cox');
+    return el && Math.abs(el.getBoundingClientRect().top - 18) < 90;
+  }, { timeout: 5000 });
+  assert.equal(await page.evaluate(() => location.hash), routeBefore, 'jump navigation keeps the current Research run and route');
+  await nav.getByRole('button', { name: 'Cross-page report' }).click();
+  await page.waitForFunction(() => {
+    const el = document.getElementById('research-portfolio');
+    return el && Math.abs(el.getBoundingClientRect().top - 18) < 90;
+  }, { timeout: 5000 });
+});
+
 await test('theme toggle flips the colour scheme', async page => {
   await go(page, 'predict');
   const before = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
