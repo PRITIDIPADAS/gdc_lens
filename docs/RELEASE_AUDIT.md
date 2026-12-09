@@ -71,9 +71,9 @@ These are research-validity requirements, not interface restrictions to remove.
 ### Added by the Research Lab and interface redesign pass
 
 - Evidence-first Overview with actual held-out results, site calibration spread, the censoring example, limitations and direct tool links.
-- Research Lab route with guided CSV preflight, explicit event/time-unit mapping, observation-propensity checks and data-dictionary export.
-- Shared `sharedCsvPreflight` contract on Hospital and Fairness pages, including patient-level versus aggregate-summary detection, follow-up/event/risk checks, duplicate detection, identifier-header flags and a common data-dictionary panel.
-- Privacy-conscious tab-session portfolio report aggregating Overview, Evidence, completed Hospital/Fairness runs and Research Lab summaries into JSON, print-ready HTML and CSV. Patient rows, direct identifiers, uploaded files and Predictor profile inputs are not persisted in the portfolio.
+- Research Lab route with guided CSV preflight, explicit event/time-unit mapping, observation-propensity checks, Aalen–Johansen CIF, focused survival lower-bound calibration, cause-specific Cox fitting and data-dictionary export.
+- Shared `sharedCsvPreflight` contract on Hospital, Fairness and Research pages, including patient-level versus aggregate-summary detection, follow-up/event/risk checks, duplicate detection, possible identifier-header flags, time-unit inference and a common data-dictionary panel. Missing subgroup values are retained as an explicit category rather than silently discarded.
+- Privacy-conscious tab-session portfolio report aggregating all nine routes into JSON, print-ready HTML and CSV. A shared versioned run-manifest schema includes Git/build metadata, exact front-end lockfile versions, source fingerprints, model identifiers and privacy attestations. Predictor profile summaries are opt-in and never retain exact input values; uploaded files, direct identifiers and patient-level rows are not persisted in the portfolio.
 - Aalen–Johansen cumulative-incidence analysis and focused general-right-censoring calibration of supplied lower bounds.
 - IPCW subgroup threshold metrics, calibration intercept/slope diagnostics, centre-aware bootstrap intervals and explicit resampling-unit labels.
 - Deterministic synthetic transport stress testing with baseline, censoring, hazard, case-mix, centre, informative-censoring and missingness scenarios.
@@ -86,9 +86,9 @@ These are research-validity requirements, not interface restrictions to remove.
 
 | Priority | Work item | Completion gate |
 | --- | --- | --- |
-| P1 | Expand the cross-page portfolio report from aggregate summaries to a unified provenance schema and selectively reproducible chart/table attachments. Predictor profile values remain excluded unless a user initiates an explicit one-off export. | One versioned result schema feeds the relevant page views and report; parity tests cover every exported figure/table; privacy review confirms no source rows are retained. |
-| P1 | Add multiplicity-aware subgroup disparity summaries and prespecified subgroup decision curves to the primary Fairness workflow. | Estimands, reference groups, uncertainty and multiplicity handling are pre-specified; no universal fairness score is used. |
-| P1 | Add the cause-specific Cox workflow to the browser report studio; the Python cause-specific Cox utility and Aalen–Johansen browser cumulative incidence are separate analyses today. | Competing-event coding and estimand are consistent; unit tests and Python/browser parity cover the model. |
+| P1 | Extend aggregate portfolio summaries to include selected reproducible chart/table attachments from source result objects. Current JSON/HTML/CSV exports include aggregate metrics and standard run manifests; the full original figures are not all embedded. | Every attachment uses the same result object as the page, carries its estimand/interval, and passes privacy review. |
+| P1 | Independent methodological review of subgroup bootstrap disparity contrasts and tail-probability p-values; confirm reference-group rules and multiplicity families. | Review confirms the resampling unit, p-value interpretation, small-cluster behaviour and prespecified primary comparisons. |
+| P1 | Independent methodological review of cause-specific Cox implementation and diagnostics. A deterministic Python/browser parity fixture is now in CI; this does not replace review of ties, convergence, collinearity, proportional hazards and missing-data assumptions. | Reviewer examines the fitting algorithm, tie handling, uncertainty and diagnostics against trusted implementations and prespecified fixtures. |
 | P1 | Independent method review and expanded simulation for the focused general-right-censoring survival lower-bound calibration implementation. | Review confirms the exact implemented selector, assumptions, positivity handling and any claim made; no finite-sample guarantee is claimed without the full theorem procedure. |
 | P1 | Genuine temporal validation and versioned monitoring. | A dated external cohort with predictor-availability timestamps, leakage review and independent evaluation is available. |
 | P2 | Additional model families. | Identical predictors, folds, hyperparameter governance and paired evaluation justify the extra complexity. |
@@ -97,8 +97,8 @@ These are research-validity requirements, not interface restrictions to remove.
 ## Release verification
 
 - The preceding v1.1 research-workbench commit passed Python, JavaScript and Playwright checks; the current shared-intake and portfolio additions require the new CI run below to finish successfully before merge.
-- New Node tests cover shared intake mapping, invalid statuses/probabilities, aggregate-summary detection, identifier-value exclusion and portfolio sanitisation/exports.
-- New Playwright tests exercise the Hospital/Fairness shared preflight panels and the cross-page aggregate portfolio download.
+- New Node tests cover shared intake mapping, invalid statuses/probabilities, aggregate-summary detection, explicit missing-subgroup retention, identifier-value exclusion, common manifest metadata, portfolio sanitisation/exports, subgroup disparities/decision curves and cause-specific Cox parity against a shared Python/JavaScript fixture.
+- New Playwright tests exercise the Hospital/Fairness shared preflight panels, cross-page aggregate portfolio exports, common manifests, predictor profile comparison and explanation download.
 - Source review and tests do not replace independent methodology review or prospective validation.
 - A separate daily-maintenance workflow has previously reported an owner-PR `startup_failure` with no job logs; its cause is not established by the available workflow results.
 
@@ -120,4 +120,4 @@ node tests/e2e.mjs
 
 ## Release decision
 
-The repository has a substantial, reproducible research platform and now receives shared UI lifecycle hardening. It is ready for CI evaluation of this engineering change, not for claims of prospective clinical validation or clinical deployment. Remaining roadmap items must pass their stated evidence and validation gates before being represented as complete.
+The software-completable foundations on this branch include common data preflight, a tab-session portfolio report, shared run manifests, side-by-side profile comparison, Fairness subgroup decision curves and multiplicity-adjusted within-variable contrasts, and Python/browser cause-specific Cox parity tests. The remaining gates are primarily independent methodological review, wider reproducible chart attachments, and externally supplied temporal/prospective multi-centre evidence with governance. A passing engineering CI run demonstrates software behaviour on its test fixtures; it does not establish clinical validation, clinical benefit, fairness certification or deployment readiness.
