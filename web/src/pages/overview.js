@@ -127,10 +127,12 @@ export async function render(root) {
       h('div', { class: 'overview-tools' },
         toolLink('predict', 'Explore a profile', 'Change the clinical inputs and inspect the model estimate and contribution of each feature.', 'Open predictor'),
         toolLink('evidence', 'Compare held-out sites', 'Review discrimination, calibration, uncertainty, hypotheses and the decision threshold.', 'Open evidence'),
+        toolLink('labels', 'Audit follow-up labels', 'See how censoring changes mortality estimates and why unknown status must not be treated as survival.', 'Open label audit'),
         toolLink('hospital', 'Check a local cohort', 'Load a de-identified CSV and inspect transport performance locally in this browser.', 'Open hospital check'),
         toolLink('fairness', 'Audit another model', 'Evaluate supplied survival predictions across subgroups, calibration and centre uncertainty.', 'Open fairness audit'),
         toolLink('research', 'Run research analyses', 'Preflight a CSV, compare competing risks, calibrate survival lower bounds and export a reproducible report.', 'Open research lab'),
         toolLink('live', 'Check current GDC records', 'Re-run the reduced model against public TCGA-BRCA clinical data from the GDC.', 'Open live check'),
+        toolLink('methods', 'Inspect the methods', 'Read the model specification, estimands, assumptions, complete profile audit and method references.', 'Open methods'),
       ),
     ),
 
