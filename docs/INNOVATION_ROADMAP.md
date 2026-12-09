@@ -1,5 +1,12 @@
 # GDC Lens: innovation and award-readiness roadmap
 
+## Implementation update — calibration and subgroup expansion
+
+The browser application now supports analyst-selected subgroup columns without a fixed three-field interface. It reports each selected attribute, all pairwise combinations and one joint intersection across the complete selected set. Calibration-bin count is configurable up to the number of input records. Centre-bootstrap replicate count is also exposed in the interface.
+
+The Fairness page now includes a fixed-horizon calibration-update laboratory. It fits an intercept-only update and an intercept-plus-slope logistic update on rows marked `calibration`, then compares original and updated probabilities only on rows marked `evaluation`. The experiment exports evaluation-row predictions and is included in the audit JSON. Its complete-known-status estimand is explicitly separate from the primary censoring-aware survival metrics; it is not evidence of prospective benefit or a replacement for external validation.
+
+
 **Product direction:** GDC Lens is a browser-first breast-cancer prognosis transportability and model-assurance workbench. Its strongest differentiator is not another risk calculator. It is the end-to-end chain from multi-cohort evidence, to profile-level explanation, to local validation, to subgroup calibration and reproducible reporting.
 
 This roadmap separates features already implemented on the innovation branch from research work that requires new data, derivations or external validation. A feature is not considered complete because it appears in the interface: it must have a defined estimand, independent tests, a reproducible example and a clear data/assumption statement.

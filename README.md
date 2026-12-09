@@ -14,7 +14,7 @@ GDC Lens answers with open data: TCGA-BRCA from the NCI Genomic Data Commons and
 | Evidence | Held-out performance at each of the six sites, pooled with a prediction interval, with calibration and decision curves. |
 | Label audit | What treating censored patients as survivors, or dropping them, does to mortality estimates. Includes a simulation that runs in the tab. |
 | Hospital | Load a CSV of a centre's own patients and get the same checks, a local correction, and a report. The file never leaves the browser. An example file is built in. |
-| Fairness | Evaluate an external model's supplied survival-risk predictions with pairwise subgroup intersections, IPCW metrics, predicted-versus-observed calibration plots with Greenwood intervals, centre-level uncertainty, row-level split-conformal sets, mixed-kernel density and feature-level distribution-shift distances. Each run includes a local SHA-256 input fingerprint and configuration manifest. |
+| Fairness | Evaluate an external model's supplied survival-risk predictions across any number of chosen subgroup dimensions, including individual groups, every pairwise intersection and the full selected intersection. Explore a configurable calibration atlas, centre-level uncertainty, split-conformal sets, a calibration-update experiment with separate fitting/evaluation splits, mixed-kernel density and feature-level distribution shift. Each run includes local SHA-256 provenance and an exportable configuration manifest. |
 | Live GDC | Re-runs the headline checks on the current GDC records with a model that never saw TCGA. |
 | Methods | The model, the measures, the audit of all 24,624 input profiles (re-derivable in the tab), limits, and published support for the methods. |
 
@@ -51,6 +51,7 @@ Pre-specified hypotheses, effect estimates and uncertainty are retained, includi
 | [docs/EXPERT_SUPPORT.md](docs/EXPERT_SUPPORT.md) | Published statements by methodologists and clinical bodies about these methods, and public ways to ask for a review |
 | [docs/ADVANCED_AUDIT.md](docs/ADVANCED_AUDIT.md) | External-model IPCW fairness, intersectional calibration, row-level conformal prediction sets, centre-cluster uncertainty and provenance manifest |
 | [docs/INNOVATION_ROADMAP.md](docs/INNOVATION_ROADMAP.md) | Ranked research, product and award-demo roadmap, with acceptance gates and proposed next innovations |
+| [docs/CALIBRATION_UPDATE_LAB.md](docs/CALIBRATION_UPDATE_LAB.md) | Separate-split recalibration experiment, equations, interpretation and validation requirements |
 | [docs/MODEL_CARD.md](docs/MODEL_CARD.md) | Intended use, model specification, cohort evidence, transportability results and versioned limitations |
 
 ## Run it
@@ -86,9 +87,9 @@ web/         static site, plain JavaScript with Vite, no server
 docs/        plan, deviations, results, data notes, review aids
 ```
 
-## Limits
+## Research scope and intended use
 
-The cohorts are older and retrospective, treatment is not modelled, the model has six predictors, TCGA follow-up is short, and the endpoint is death from any cause. These and more are listed on the Methods page under *Limits and intended use*. The external audit evaluates supplied predictions without retraining. Its split-conformal option is a binary fixed-horizon marginal method over known-status rows, not a censoring-adjusted event-time interval. Centre-level confidence intervals are calculated only when at least eight independent centres are represented. See [docs/ADVANCED_AUDIT.md](docs/ADVANCED_AUDIT.md).
+GDC Lens is a research workspace for model exploration, reproducibility and external evaluation. The underlying cohorts are retrospective, treatment is not modelled, the deployed Cox model uses six predictors, TCGA follow-up is relatively short, and the primary endpoint is death from any cause. These design facts matter when interpreting the results; they are not hidden behind the interface. The external audit evaluates supplied predictions without retraining. Its split-conformal option is a binary fixed-horizon marginal method over known-status rows, not a censoring-adjusted event-time interval. The calibration-update laboratory is also a fixed-horizon known-status sensitivity analysis and is not an IPCW estimate. Centre-level confidence intervals are calculated only when the configured number of independent centres is represented. See [docs/ADVANCED_AUDIT.md](docs/ADVANCED_AUDIT.md) and [docs/CALIBRATION_UPDATE_LAB.md](docs/CALIBRATION_UPDATE_LAB.md).
 
 ## Feedback
 

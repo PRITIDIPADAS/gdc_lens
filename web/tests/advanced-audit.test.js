@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCsv, knownHorizonLabel, auditSurvivalSubgroups, calibrationBins, splitConformal, profileDensitySupport, compareFeatureDistributions } from '../src/lib/external-audit.js';
+import { parseCsv, knownHorizonLabel, auditSurvivalSubgroups, calibrationBins, splitConformal, profileDensitySupport, compareFeatureDistributions, calibrationUpdateLab } from '../src/lib/external-audit.js';
 
 function rows(n=900, centres=10) {
   let seed=4;
@@ -115,4 +115,51 @@ test('feature-shift report validates required columns and handles a category wit
   assert.equal(er.jensen_shannon_distance, 0);
   assert.deepEqual(er.unseen_levels, []);
   assert.throws(() => compareFeatureDistributions(reference, [{ age: 50 }]), /feature column/);
+});
+
+
+test('external subgroup audit accepts four-plus dimensions and reports their full joint intersection', () => {
+  const data = rows(1800, 10).map((row, i) => ({ ...row, subtype: i % 3 === 0 ? 'A' : 'B' }));
+  const result = auditSurvivalSubgroups(data, {
+    riskCol: 'risk_36m', timeCol: 'time_months', eventCol: 'event',
+    groupCols: ['ER', 'age_band', 'stage', 'HER2', 'subtype'],
+    clusterCol: 'site', horizon: 36, minN: 10, minEvents: 2, minNonevents: 2,
+    dcaThreshold: .1, bootstrapReplicates: 50, minClusters: 8, calibrationBins: 12,
+  });
+  assert.equal(result.group_columns.length, 5);
+  assert.ok(result.groups.some(g => g.columns.length === 1));
+  assert.ok(result.groups.some(g => g.columns.length === 2));
+  assert.ok(result.groups.some(g => g.columns.length === 5));
+  assert.ok(result.groups.every(g => g.calibration_bins.length <= 12));
+});
+
+test('calibration atlas supports more than ten bins when the cohort contains enough rows', () => {
+  const data = rows(300, 10);
+  const bins = calibrationBins(data, { riskCol: 'risk_36m', timeCol: 'time_months', eventCol: 'event', horizon: 36 }, 15);
+  assert.equal(bins.length, 15);
+  assert.equal(bins.reduce((n, b) => n + b.n, 0), data.length);
+  assert.throws(() => calibrationBins(data, { riskCol: 'risk_36m', timeCol: 'time_months', eventCol: 'event', horizon: 36 }, 301), /number of records/);
+});
+
+test('calibration update laboratory fits on calibration rows and evaluates only held-out evaluation rows', () => {
+  const data = rows(3000, 10);
+  const result = calibrationUpdateLab(data, { riskCol: 'risk_36m', timeCol: 'time_months', eventCol: 'event', horizon: 36 });
+  assert.equal(result.status, 'FITTED', result.reason || 'calibration update did not fit');
+  assert.ok(result.n_calibration_known >= 50);
+  assert.ok(result.n_evaluation_known >= 30);
+  assert.equal(result.evaluation.original.n, result.n_evaluation_known);
+  assert.equal(result.predictions.length, result.n_evaluation_known);
+  assert.ok(result.predictions.every(x => x.source_row > 2 && x.source_row <= data.length + 1));
+  assert.ok(result.predictions.every(x => x.intercept_only_risk >= 0 && x.intercept_only_risk <= 1));
+  assert.ok(result.predictions.every(x => x.intercept_slope_risk >= 0 && x.intercept_slope_risk <= 1));
+  assert.ok(Number.isFinite(result.fits.logistic_slope));
+  const evaluationSourceRows = new Set(data.map((row, i) => String(row.split).toLowerCase() === 'evaluation' ? i + 2 : null).filter(Boolean));
+  assert.ok(result.predictions.every(x => evaluationSourceRows.has(x.source_row)));
+});
+
+test('calibration update laboratory reports when a separate split is not supplied', () => {
+  const data = rows(300, 10).map(({ split, ...row }) => row);
+  const result = calibrationUpdateLab(data, { riskCol: 'risk_36m', timeCol: 'time_months', eventCol: 'event', horizon: 36 });
+  assert.equal(result.status, 'SPLIT_REQUIRED');
+  assert.match(result.reason, /separate calibration and evaluation rows/);
 });

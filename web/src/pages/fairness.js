@@ -1,10 +1,11 @@
 import { h, fmt, download } from '../lib/dom.js';
 import { section, note, table } from '../lib/ui.js';
 import { figure, xy, SERIES } from '../lib/charts.js';
-import { parseCsv, auditSurvivalSubgroups, calibrationBins, splitConformal, profileDensitySupport, compareFeatureDistributions } from '../lib/external-audit.js';
+import { parseCsv, auditSurvivalSubgroups, calibrationBins, splitConformal, calibrationUpdateLab, profileDensitySupport, compareFeatureDistributions } from '../lib/external-audit.js';
 
 const esc = v => '"' + String(v ?? '').replaceAll('"','""') + '"';
 const textField = (label,id,value) => h('label',{class:'field',for:id},h('span',{text:label}),h('input',{id,value,autocomplete:'off'}));
+const numberField = (label,id,value,min=1,step=1) => h('label',{class:'field',for:id},h('span',{text:label}),h('input',{id,type:'number',value,min,step}));
 async function sha256Text(value) {
   if (!globalThis.crypto?.subtle) return null;
   const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
@@ -17,14 +18,59 @@ const makeDemo = () => {
   return out.join('\n');
 };
 
-function renderResults(host, report, conformal, density, featureShift, overallBins, manifest) {
+
+function calibrationUpdateView(result) {
+  const title = 'Calibration update laboratory';
+  const description = 'Fit calibration updates on the calibration split, then compare them on a separate evaluation split.';
+  if (!result || result.status !== 'FITTED') {
+    const reason = result?.reason || 'A separate calibration and evaluation split is needed for this experiment.';
+    return section('fairness-calibration-update', title, description,
+      note(reason + ' Add a split column containing calibration and evaluation labels. The primary survival metrics remain available independently.'));
+  }
+  const variants = [
+    ['Original predictions', result.evaluation.original],
+    ['Intercept-only update', result.evaluation.intercept_only],
+    ['Intercept + slope update', result.evaluation.intercept_slope],
+  ];
+  const metrics = variants.map(([name, x]) => [
+    name, fmt.int(x.n), fmt.pct(x.mean_predicted_risk, 1), fmt.pct(x.observed_event_fraction, 1),
+    fmt.pts(x.calibration_gap, 1), fmt.num(x.brier, 4),
+  ]);
+  const csv = [
+    ['source_row','observed_event_by_horizon','original_risk','intercept_only_risk','intercept_slope_risk'],
+    ...result.predictions.map(x => [x.source_row,x.observed_event_by_horizon,x.original_risk,x.intercept_only_risk,x.intercept_slope_risk]),
+  ].map(row => row.map(v => '"' + String(v ?? '').replaceAll('"','""') + '"').join(',')).join('\n');
+  const tiles = h('div',{class:'metric-grid'},
+    h('div',{class:'metric'},h('span',{text:'Calibration records with known status'}),h('b',{text:fmt.int(result.n_calibration_known)})),
+    h('div',{class:'metric'},h('span',{text:'Calibration events / non-events'}),h('b',{text:fmt.int(result.calibration_events)+' / '+fmt.int(result.calibration_nonevents)})),
+    h('div',{class:'metric'},h('span',{text:'Evaluation records with known status'}),h('b',{text:fmt.int(result.n_evaluation_known)})),
+    h('div',{class:'metric'},h('span',{text:'Evaluation events / non-events'}),h('b',{text:fmt.int(result.evaluation_events)+' / '+fmt.int(result.evaluation_nonevents)})),
+    h('div',{class:'metric'},h('span',{text:'Evaluation records censored before horizon'}),h('b',{text:fmt.int(result.n_evaluation_excluded_before_horizon)})),
+  );
+  const coefficients = h('dl',{class:'kv'},
+    h('dt',{text:'Intercept-only logit shift'}),h('dd',{class:'num',text:fmt.num(result.fits.intercept_only_logit_shift,4)}),
+    h('dt',{text:'Logistic recalibration intercept'}),h('dd',{class:'num',text:fmt.num(result.fits.logistic_intercept,4)}),
+    h('dt',{text:'Logistic recalibration slope'}),h('dd',{class:'num',text:fmt.num(result.fits.logistic_slope,4)}),
+    h('dt',{text:'Newton iterations'}),h('dd',{class:'num',text:fmt.int(result.fits.logistic_iterations)}),
+  );
+  return section('fairness-calibration-update', title, description,
+    tiles,
+    table(['Prediction version','Evaluation N','Mean predicted','Observed event fraction','Mean prediction gap','Brier score'],metrics,
+      {caption:'Performance on evaluation rows only; smaller absolute gap and Brier score indicate closer agreement in this sample.',left:[0]}),
+    h('div',{class:'cols-2'},
+      h('div',{class:'stack'},h('h3',{text:'Update parameters fitted on calibration rows'}),coefficients),
+      h('div',{class:'stack'},h('h3',{text:'Patient-row export'}),h('button',{class:'btn quiet',type:'button',text:'Download held-out update predictions (CSV)',onclick:()=>download('gdc_lens_calibration_update_predictions.csv',csv,'text/csv;charset=utf-8')}))),
+    h('p',{class:'small ink2',text:'This is a fixed-horizon known-status sensitivity analysis. It excludes records censored before the selected horizon and does not use IPCW; it is not a replacement for the primary censoring-aware survival audit. Calibration and evaluation rows must be disjoint and exchangeable. An improved score in this sample does not establish deployment benefit.'}));
+}
+
+function renderResults(host, report, conformal, density, featureShift, overallBins, manifest, calibrationLab) {
   host.replaceChildren();
   const s = report.summary;
   const available = report.groups.filter(g => g.status === 'METRICS_AVAILABLE');
   const describe = status => ({
     METRICS_AVAILABLE: 'Metrics calculated',
-    INSUFFICIENT_SUBGROUP_SUPPORT: 'Below minimum analysis support',
-    LIMITED_CENSORING_SUPPORT: 'Horizon follow-up support limited',
+    INSUFFICIENT_SUBGROUP_SUPPORT: 'Evidence count not yet sufficient',
+    LIMITED_CENSORING_SUPPORT: 'Horizon evidence incomplete',
   }[status] || 'Not calculated');
 
   const metricsTable = report.groups.map(g => [
@@ -151,7 +197,7 @@ function renderResults(host, report, conformal, density, featureShift, overallBi
     'Compares the age and clinical-feature distributions in the model-training reference with the evaluation cohort.',
     densityBody);
 
-  const jsonButton = h('button', { class: 'btn', type: 'button', text: 'Download complete JSON report', onclick: () => download('gdc_lens_external_audit.json', JSON.stringify({ manifest, report, overall_calibration_bins: overallBins, conformal, density, feature_shift: featureShift }, null, 2), 'application/json') });
+  const jsonButton = h('button', { class: 'btn', type: 'button', text: 'Download complete JSON report', onclick: () => download('gdc_lens_external_audit.json', JSON.stringify({ manifest, report, overall_calibration_bins: overallBins, conformal, calibration_update: calibrationLab, density, feature_shift: featureShift }, null, 2), 'application/json') });
   const subgroupCsv = [
     ['group', 'columns', 'n', 'known_horizon', 'events', 'nonevents', 'centres', 'status', 'uno_c', 'td_auc', 'brier', 'observed_expected_ratio', 'net_benefit', 'cluster_bootstrap'],
     ...report.groups.map(g => [g.group, g.columns.join(' × '), g.n, g.known_horizon, g.events, g.nonevents, g.clusters, g.status, g.metrics?.uno_c ?? '', g.metrics?.td_auc ?? '', g.metrics?.brier ?? '', g.metrics?.observed_expected_ratio ?? '', g.metrics?.net_benefit ?? '', g.cluster_bootstrap?.status ?? '']),
@@ -187,7 +233,7 @@ function renderResults(host, report, conformal, density, featureShift, overallBi
       h('p', { class: 'small ink2', text: 'The held-out-centre declaration is supplied by the operator and cannot be independently verified by the audit.' }),
     ),
   );
-  host.append(summary, calibration, uncertainty, conformalSection, densitySection, manifestSection, exports, methods);
+  host.append(summary, calibration, calibrationUpdateView(calibrationLab), uncertainty, conformalSection, densitySection, manifestSection, exports, methods);
 }
 
 export async function render(root){
@@ -201,16 +247,18 @@ export async function render(root){
         h('label',{class:'field'},h('span',{text:'Prediction CSV'}),h('input',{id:'fairness-file',type:'file',accept:'.csv,text/csv',onchange:async e=>{try{const f=e.target.files[0];if(f){const raw=await f.text();rows=parseCsv(raw);inputMeta={bytes:f.size,sha256:await sha256Text(raw),source:'user-uploaded CSV'};load.textContent='Loaded '+fmt.int(rows.length)+' rows.';defaults();}}catch(err){rows=null;load.textContent=String(err.message||err);}}})),
         h('button',{class:'btn quiet',type:'button',text:'Load 900-row synthetic demonstration',onclick:async()=>{const raw=makeDemo();rows=parseCsv(raw);inputMeta={bytes:new TextEncoder().encode(raw).length,source:'built-in synthetic demonstration'};inputMeta.sha256=await sha256Text(raw);load.textContent='Synthetic demonstration loaded · '+fmt.int(rows.length)+' records.';defaults();}}),
         h('p',{id:'fairness-load',class:'small ink2',role:'status',text:'No file loaded.'}))),
-    section('fairness-config','2. Audit configuration','Select one or more subgroup dimensions. The audit reports each selected dimension and pairwise intersections.',
+    section('fairness-config','2. Audit configuration','Choose any number of subgroup columns. The audit analyses each selected attribute, every pairwise intersection, and the joint intersection across all selected attributes.',
       h('div',{class:'panel grid2'},
         textField('Prediction risk column','f-risk','risk_36m'),textField('Follow-up time column','f-time','time_months'),
-        textField('Event column','f-event','event'),textField('Primary subgroup','f-group','ER'),textField('Second subgroup (optional)','f-group2',''),textField('Third subgroup (optional)','f-group3',''),
+        textField('Event column','f-event','event'),textField('Subgroup columns (comma-separated)','f-groups','ER, age_band'),
         textField('Centre / cluster column','f-cluster','site'),textField('Horizon (months)','f-horizon','36'),
         textField('Minimum subgroup N','f-min-n','30'),textField('Minimum events','f-min-e','10'),
-        textField('Minimum non-events','f-min-c','10'),textField('Decision threshold','f-dca','.10')),
+        textField('Minimum non-events','f-min-c','10'),textField('Decision threshold','f-dca','.10'),
+        numberField('Calibration bins','f-bins','10',2),numberField('Centre bootstrap replicates','f-bootstrap','120',50)),
+      h('p',{class:'small ink2',text:'Larger intersection sets create more subgroup comparisons and take longer to calculate. Choose attributes that have a clear research rationale.'}),
       h('label',{class:'check-row'},h('input',{id:'f-held',type:'checkbox'}),h('span',{text:'Predictions were generated with this centre held out from model training and tuning.'})),
       h('button',{class:'btn primary',type:'button',text:'Run external-model evaluation',onclick:()=>{
-        try{if(!rows)throw new Error('Load a prediction CSV first.');const cfg={riskCol:document.getElementById('f-risk').value.trim(),timeCol:document.getElementById('f-time').value.trim(),eventCol:document.getElementById('f-event').value.trim(),groupCol:document.getElementById('f-group').value.trim(),group2Col:document.getElementById('f-group2').value.trim(),group3Col:document.getElementById('f-group3').value.trim(),clusterCol:document.getElementById('f-cluster').value.trim(),horizon:Number(document.getElementById('f-horizon').value),minN:Number(document.getElementById('f-min-n').value),minEvents:Number(document.getElementById('f-min-e').value),minNonevents:Number(document.getElementById('f-min-c').value),dcaThreshold:Number(document.getElementById('f-dca').value),heldOut:document.getElementById('f-held').checked,bootstrapReplicates:120,minClusters:8,calibrationBins:5};if(!Number.isFinite(cfg.horizon)||cfg.horizon<=0)throw new Error('Horizon must be positive.');const report=auditSurvivalSubgroups(rows,cfg);const overallBins=calibrationBins(rows,cfg,5);let conformal=null;if(rows.some(r=>r.split))conformal=splitConformal(rows,cfg);let density=null,featureShift=null;if(reference){try{const d=profileDensitySupport(reference,rows);density={n_reference:reference.length,low:d.filter(x=>x.density_status==='LOW_TRAINING_DENSITY').length,unseen:d.filter(x=>x.density_status==='UNSEEN_CATEGORY').length};featureShift=compareFeatureDistributions(reference,rows);}catch(e){density={error:String(e.message||e),n_reference:reference.length,low:0,unseen:0};}}const manifest={product:'GDC Lens',schema_version:'2.0',engine:'browser-local external survival audit',generated_at:new Date().toISOString(),input:{source:inputMeta?.source||'unknown',bytes:inputMeta?.bytes??null,row_count:rows.length,sha256:inputMeta?.sha256??null,training_reference:referenceMeta?{...referenceMeta,row_count:reference.length}:null},configuration:{...cfg,groups:[cfg.groupCol,cfg.group2Col,cfg.group3Col].filter(Boolean),selected_horizon_months:cfg.horizon}};renderResults(results,report,conformal,density,featureShift,overallBins,manifest);status.textContent='Evaluation complete. Reports, calibration figures and reproducibility exports are ready.';}catch(e){status.textContent=String(e.message||e);}}}),
+        try{if(!rows)throw new Error('Load a prediction CSV first.');const cfg={riskCol:document.getElementById('f-risk').value.trim(),timeCol:document.getElementById('f-time').value.trim(),eventCol:document.getElementById('f-event').value.trim(),groupCols:document.getElementById('f-groups').value.split(',').map(x=>x.trim()).filter(Boolean),clusterCol:document.getElementById('f-cluster').value.trim(),horizon:Number(document.getElementById('f-horizon').value),minN:Number(document.getElementById('f-min-n').value),minEvents:Number(document.getElementById('f-min-e').value),minNonevents:Number(document.getElementById('f-min-c').value),dcaThreshold:Number(document.getElementById('f-dca').value),heldOut:document.getElementById('f-held').checked,bootstrapReplicates:Number(document.getElementById('f-bootstrap').value),minClusters:8,calibrationBins:Number(document.getElementById('f-bins').value)};if(!Number.isFinite(cfg.horizon)||cfg.horizon<=0)throw new Error('Horizon must be positive.');if(!Number.isInteger(cfg.bootstrapReplicates)||cfg.bootstrapReplicates<50)throw new Error('Use at least 50 centre bootstrap replicates for percentile intervals.');if(!Number.isInteger(cfg.calibrationBins)||cfg.calibrationBins<2||cfg.calibrationBins>rows.length)throw new Error('Calibration bins must be a whole number from 2 through the number of input records.');const report=auditSurvivalSubgroups(rows,cfg);const overallBins=calibrationBins(rows,cfg,cfg.calibrationBins);let conformal=null;if(rows.some(r=>r.split))conformal=splitConformal(rows,cfg);const calibrationLab=calibrationUpdateLab(rows,cfg);let density=null,featureShift=null;if(reference){try{const d=profileDensitySupport(reference,rows);density={n_reference:reference.length,low:d.filter(x=>x.density_status==='LOW_TRAINING_DENSITY').length,unseen:d.filter(x=>x.density_status==='UNSEEN_CATEGORY').length};featureShift=compareFeatureDistributions(reference,rows);}catch(e){density={error:String(e.message||e),n_reference:reference.length,low:0,unseen:0};}}const manifest={product:'GDC Lens',schema_version:'2.1',engine:'browser-local external survival audit',generated_at:new Date().toISOString(),input:{source:inputMeta?.source||'unknown',bytes:inputMeta?.bytes??null,row_count:rows.length,sha256:inputMeta?.sha256??null,training_reference:referenceMeta?{...referenceMeta,row_count:reference.length}:null},configuration:{...cfg,groups:cfg.groupCols,selected_horizon_months:cfg.horizon}};renderResults(results,report,conformal,density,featureShift,overallBins,manifest,calibrationLab);status.textContent='Evaluation complete. Reports, calibration figures and reproducibility exports are ready.';}catch(e){status.textContent=String(e.message||e);}}}),
       h('p',{id:'fairness-status',class:'small ink2',role:'status',text:'No audit run yet.'})),
     section('fairness-reference','3. Optional training reference','CSV columns: age, T, N, ER, PR, HER2. Only use actual model-training reference data.',
       h('div',{class:'panel stack'},
@@ -224,6 +272,6 @@ export async function render(root){
       h('p',{class:'small ink2',text:'Training-density scores are relative to the supplied training reference. The held-out-centre declaration is supplied by the operator and cannot be independently verified.'}))),
   );
   const load=wrap.querySelector('#fairness-load'),status=wrap.querySelector('#fairness-status'),results=wrap.querySelector('#fairness-output');
-  function defaults(){const keys=Object.keys(rows[0]||{}),choose=(a,d)=>a.find(x=>keys.includes(x))||d;wrap.querySelector('#f-risk').value=choose(['risk_36m','risk','predicted_risk'],'risk_36m');wrap.querySelector('#f-time').value=choose(['time_months','time'],'time_months');wrap.querySelector('#f-event').value=choose(['event','outcome'],'event');wrap.querySelector('#f-group').value=choose(['ER','age_band','stage','site'],'ER');wrap.querySelector('#f-group2').value=keys.includes('age_band')&&wrap.querySelector('#f-group').value!=='age_band'?'age_band':'';wrap.querySelector('#f-group3').value='';wrap.querySelector('#f-cluster').value=choose(['site','centre','center','hospital'],'site');}
+  function defaults(){const keys=Object.keys(rows[0]||{}),choose=(a,d)=>a.find(x=>keys.includes(x))||d;wrap.querySelector('#f-risk').value=choose(['risk_36m','risk','predicted_risk'],'risk_36m');wrap.querySelector('#f-time').value=choose(['time_months','time'],'time_months');wrap.querySelector('#f-event').value=choose(['event','outcome'],'event');const suggested=['ER','age_band','stage','HER2','PR'].filter(x=>keys.includes(x)).slice(0,2);wrap.querySelector('#f-groups').value=suggested.join(', ')||keys.filter(x=>![choose(['risk_36m','risk','predicted_risk'],'risk_36m'),choose(['time_months','time'],'time_months'),choose(['event','outcome'],'event')].includes(x)).slice(0,1).join(', ');wrap.querySelector('#f-cluster').value=choose(['site','centre','center','hospital'],'site');}
   root.append(wrap);
 }
