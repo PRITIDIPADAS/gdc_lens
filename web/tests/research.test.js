@@ -183,7 +183,7 @@ test('research report is versioned and excludes patient-level rows and identifie
   assert.equal(report.privacy.patient_rows_exported, false);
   assert.ok(!serialized.includes('PRIVATE-PERSON'));
   assert.ok(report.metric_definitions.competing_risks);
-  assert.ok(reportHtml(report).includes('gdclens.research_report.v2'));
+  assert.ok(reportHtml(report).includes('gdclens.research_report.v3'));
   assert.ok(reportHtml(report).includes('GDC Lens Research Report'));
 });
 
