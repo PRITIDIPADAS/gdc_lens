@@ -214,11 +214,18 @@ test('browser cause-specific Cox separates event causes and estimates covariate 
   assert.ok(result.interpretation.some(x=>x.includes('not a Fine-Gray')));
 });
 
+test('cause-specific Cox rejects censoring codes incorrectly placed in event-cause rows', () => {
+  assert.throws(()=>causeSpecificCoxBrowser([
+    {time:10,event:1,cause:'0',x:1},
+    {time:20,event:0,cause:'',x:2},
+  ],{timeCol:'time',eventCol:'event',causeCol:'cause',covariateCols:['x']}),/censoring tokens are not causes/);
+});
+
 test('cause-specific Cox rejects missing event causes and nonnumeric covariates', () => {
   assert.throws(()=>causeSpecificCoxBrowser([
     {time:10,event:1,cause:'',x:1},
     {time:20,event:0,cause:'',x:2},
-  ],{timeCol:'time',eventCol:'event',causeCol:'cause',covariateCols:['x']}),/non-empty cause label/);
+  ],{timeCol:'time',eventCol:'event',causeCol:'cause',covariateCols:['x']}),/non-empty event-cause label/);
   assert.throws(()=>causeSpecificCoxBrowser([
     {time:10,event:1,cause:'breast',x:'high'},
     {time:20,event:0,cause:'',x:'low'},
