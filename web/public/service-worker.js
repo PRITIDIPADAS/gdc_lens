@@ -1,5 +1,5 @@
 const CACHE_NAME = 'gdc-lens-app-v2';
-const APP_SHELL = ['./index.html', './offline.html', './favicon.svg', './manifest.webmanifest'];
+const APP_SHELL = ['./index.html', './offline.html', './favicon.svg', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {

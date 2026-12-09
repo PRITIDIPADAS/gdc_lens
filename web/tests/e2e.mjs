@@ -82,6 +82,18 @@ await test('installable app shell supports an offline research demo', async (pag
   const manifest = await manifestResponse.json();
   assert.equal(manifest.name.startsWith('GDC Lens'), true);
   assert.equal(manifest.display, 'standalone');
+  for (const [size, iconPath] of [[192, './icons/icon-192.png'], [512, './icons/icon-512.png']]) {
+    assert.ok(manifest.icons.some(icon => icon.src === iconPath && icon.sizes === size + 'x' + size && icon.type === 'image/png'));
+    const iconResponse = await page.request.get(new URL(iconPath, BASE).href);
+    assert.equal(iconResponse.status(), 200);
+    assert.equal(iconResponse.headers()['content-type'].split(';')[0], 'image/png');
+    const dimensions = await page.evaluate(async path => {
+      const response = await fetch(path);
+      const bitmap = await createImageBitmap(await response.blob());
+      return [bitmap.width, bitmap.height];
+    }, iconPath);
+    assert.deepEqual(dimensions, [size, size]);
+  }
 
   await page.waitForSelector('.evidence-summary');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
