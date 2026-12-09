@@ -52,3 +52,40 @@ test('shared intake requires age, pT and pN fields for local hospital transport 
   assert.equal(result.status, 'BLOCKED');
   assert.ok(result.errors.some(message => message.includes('patient-level age')));
 });
+
+test('shared intake converts days and years into the common month-scale summary', () => {
+  const days = sharedCsvPreflight([
+    { time_days: 365.25, event: 1, risk_36m: .2, site: 'A', ER: 'pos' },
+    { time_days: 1461, event: 1, risk_36m: .4, site: 'B', ER: 'neg' },
+  ], {
+    profile: 'fairness', timeCol: 'time_days', eventCol: 'event', riskCol: 'risk_36m',
+    clusterCol: 'site', groupCols: ['ER'], timeUnit: 'days', horizon: 36,
+  });
+  assert.equal(days.status, 'READY');
+  assert.equal(days.time_unit, 'days');
+  assert.ok(Math.abs(days.summary.median_followup_months - 30) < 1);
+  assert.equal(days.summary.events_by_horizon, 1);
+  assert.equal(days.summary.known_horizon_status, 2);
+
+  const years = sharedCsvPreflight([
+    { time_years: 1, event: 1, risk_36m: .2, site: 'A', ER: 'pos' },
+    { time_years: 4, event: 0, risk_36m: .4, site: 'B', ER: 'neg' },
+  ], {
+    profile: 'fairness', timeCol: 'time_years', eventCol: 'event', riskCol: 'risk_36m',
+    clusterCol: 'site', groupCols: ['ER'], timeUnit: 'years', horizon: 36,
+  });
+  assert.equal(years.time_unit, 'years');
+  assert.equal(years.summary.events_by_horizon, 1);
+  assert.equal(years.summary.known_horizon_status, 2);
+});
+
+test('shared intake requires a centre column for centre-resampled fairness analysis', () => {
+  const result = sharedCsvPreflight([
+    { time_months: 12, event: 1, risk_36m: .2, ER: 'pos' },
+    { time_months: 48, event: 0, risk_36m: .4, ER: 'neg' },
+  ], {
+    profile: 'fairness', riskCol: 'risk_36m', timeUnit: 'months', groupCols: ['ER'],
+  });
+  assert.equal(result.status, 'BLOCKED');
+  assert.ok(result.errors.some(message => message.includes('centre / cluster column is required')));
+});
