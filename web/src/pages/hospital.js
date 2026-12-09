@@ -236,16 +236,22 @@ export async function render(root) {
 
   async function readFile(file) {
     // No arbitrary application-level upload ceiling; the browser/device memory budget still applies.
-    try { await run(await file.text(), file.name); }
-    catch (error) { clear(status); status.append(note('The selected file could not be read: ' + String(error.message || error), 'warn')); }
+    try {
+      const bytes = await file.arrayBuffer();
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      await run(text, file.name, bytes);
+    } catch (error) { clear(status); status.append(note('The selected file could not be read as UTF-8: ' + String(error.message || error), 'warn')); }
   }
   async function useDemo() {
-    try { const r = await fetch(demoUrl()); if (!r.ok) throw new Error(String(r.status)); await run(await r.text(), 'demo_hospital.csv (synthetic)'); }
-    catch (e) { clear(status); status.append(note(`Could not load the example file (${e.message}).`)); }
+    try {
+      const r = await fetch(demoUrl()); if (!r.ok) throw new Error(String(r.status));
+      const bytes = await r.arrayBuffer();
+      await run(new TextDecoder('utf-8', { fatal: true }).decode(bytes), 'demo_hospital.csv (synthetic)', bytes);
+    } catch (e) { clear(status); status.append(note(`Could not load the example file (${e.message}).`)); }
   }
   const remove = () => { token++; clear(status); clear(out); removePortfolioResult('hospital'); };
 
-  async function run(text, name) {
+  async function run(text, name, sourceBytes = null) {
     const me = ++token;
     clear(status); clear(out); removePortfolioResult('hospital');
     let parsed, intake;
@@ -268,7 +274,7 @@ export async function render(root) {
     const runManifest = createRunManifest({
       route: 'hospital', engine: 'browser-local Hospital transport check',
       sourceKind: name.includes('(synthetic)') ? 'built-in synthetic patient-level CSV' : 'user-uploaded patient-level CSV',
-      sourceBytes: new TextEncoder().encode(text).byteLength, sourceRows: report.read, sourceSha256: await sha256Text(text),
+      sourceBytes: sourceBytes?.byteLength ?? new TextEncoder().encode(text).byteLength, sourceRows: report.read, sourceSha256: await sha256Text(sourceBytes || text),
       modelIdentifier: 'GDC Lens clinical Cox model ' + String(model.version || 'bundled'),
       configuration: {
         time_horizon_months: 36, resampling_replicates: 200,
