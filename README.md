@@ -14,7 +14,7 @@ GDC Lens answers with open data: TCGA-BRCA from the NCI Genomic Data Commons and
 | Evidence | Held-out performance at each of the six sites, pooled with a prediction interval, with calibration and decision curves. |
 | Label audit | What treating censored patients as survivors, or dropping them, does to mortality estimates. Includes a simulation that runs in the tab. |
 | Hospital | Load a CSV of a centre's own patients and get the same checks, a local correction, and a report. The file never leaves the browser. An example file is built in. |
-| Fairness | Evaluate an external model's supplied survival-risk predictions with pairwise subgroup intersections, IPCW metrics, predicted-versus-observed calibration plots, centre-level uncertainty, row-level split-conformal sets and training-reference density diagnostics. Each run includes a local SHA-256 data fingerprint and configuration manifest. |
+| Fairness | Evaluate an external model's supplied survival-risk predictions with pairwise subgroup intersections, IPCW metrics, predicted-versus-observed calibration plots with Greenwood intervals, centre-level uncertainty, row-level split-conformal sets, mixed-kernel density and feature-level distribution-shift distances. Each run includes a local SHA-256 input fingerprint and configuration manifest. |
 | Live GDC | Re-runs the headline checks on the current GDC records with a model that never saw TCGA. |
 | Methods | The model, the measures, the audit of all 24,624 input profiles (re-derivable in the tab), limits, and published support for the methods. |
 
@@ -34,7 +34,7 @@ Pre-specified hypotheses, effect estimates and uncertainty are retained, includi
 
 ## How it was checked
 
-- 29 Python tests, 24 JavaScript tests and 14 browser tests, all run in CI.
+- Python, browser-unit and Playwright test counts are reported from the latest CI run and should be checked against the Actions summary before release.
 - The browser code is compared with the Python code on the same inputs: Kaplan-Meier, censoring weights, Uno C, AUC, calibration, the local factor and its exact interval, the deployed model on 150 profiles, the audit counts on all 24,624 profiles, and the Hospital page on the example file.
 - The Methods page re-derives the published audit in the viewer's browser.
 
