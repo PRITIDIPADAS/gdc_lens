@@ -123,6 +123,26 @@ def test_transport_stress_test_is_deterministic_and_returns_all_scenarios():
     assert "synthetic" in first["interpretation"][0]
 
 
+def test_cause_specific_cox_matches_shared_browser_parity_fixture():
+    from pathlib import Path
+    from gdclens.research import cause_specific_cox
+
+    frame = pd.read_csv(Path(__file__).parent / "fixtures" / "cause_specific_cox_parity.csv")
+    result = cause_specific_cox(
+        frame,
+        time_col="time_months",
+        status_col="status",
+        covariate_columns=["x"],
+    )
+    by_cause = {entry["cause"]: entry for entry in result["results"]}
+    assert by_cause["breast"]["cause_events"] == 318
+    assert by_cause["other"]["cause_events"] == 228
+    assert np.isclose(by_cause["breast"]["coefficients"][0]["log_hazard_ratio"], 0.387322600788, atol=2e-6)
+    assert np.isclose(by_cause["other"]["coefficients"][0]["log_hazard_ratio"], -0.297420854861, atol=2e-6)
+    assert np.isclose(by_cause["breast"]["coefficients"][0]["standard_error"], 0.050565531337, atol=2e-6)
+    assert np.isclose(by_cause["other"]["coefficients"][0]["standard_error"], 0.061654847798, atol=2e-6)
+
+
 def test_cause_specific_cox_reports_competing_events_and_separate_causes():
     rng = np.random.default_rng(2026)
     n = 500
