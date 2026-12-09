@@ -61,6 +61,9 @@ test('portfolio keeps the common run manifest and source hash but no uploaded ro
   assert.equal(report.results[0].run_manifest.source.row_count, 30);
   assert.equal(report.results[0].run_manifest.source.sha256, 'b'.repeat(64));
   assert.equal(report.results[0].run_manifest.privacy.patient_level_rows_exported, false);
+  assert.ok(portfolioReportHtml(report).includes('gdclens.run_manifest.v1'));
+  assert.ok(portfolioReportCsv(report).includes('manifest_source_sha256'));
+  assert.equal(report.results[0].run_manifest.privacy.exact_predictor_profile_inputs_stored, undefined, 'policy statements are preserved only when supplied in that manifest');
 });
 
 test('portfolio retains aggregate counters and privacy attestations but rejects row-level objects', () => {
