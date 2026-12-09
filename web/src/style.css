@@ -97,7 +97,7 @@ pre code { background: none; padding: 0; }
 :root[data-theme="dark"] .seg button[aria-checked="true"] { color: #0e1022; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .seg button[aria-checked="true"] { color: #0e1022; } }
 .seg button:focus-visible { outline-offset: -3px; }
-.seg small { display: block; font-size: 11px; opacity: .8; font-weight: 400; margin-top: 2px; }
+.seg small { display: block; font-size: 12px; opacity: 1; color: var(--ink-2); font-weight: 400; margin-top: 2px; }
 input[type="number"], select, input[type="text"] { font: 500 14px var(--font-ui); background: var(--surface); color: var(--ink); border: 1px solid var(--rule-2); border-radius: 3px; padding: 9px 10px; min-width: 0; }
 input[type="number"] { width: 82px; font-variant-numeric: tabular-nums; }
 input[type="range"] { width: 100%; accent-color: var(--hema); }
@@ -412,7 +412,7 @@ button { color: inherit; }
 :root[data-theme="dark"] .seg button[aria-checked="true"] { color: #142018; }
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .seg button[aria-checked="true"]{color:#142018}}
 .seg button:focus-visible { outline-offset: -3px; }
-.seg small { display: block; font-size: 11px; opacity: .82; font-weight: 400; margin-top: 2px; }
+.seg small { display: block; font-size: 12px; opacity: 1; color: var(--ink-2); font-weight: 400; margin-top: 2px; }
 input[type="number"],select,input[type="text"],input[type="file"],input[type="email"],textarea { font: 500 14px var(--font-ui); color: var(--ink); background: var(--surface); border: 1px solid var(--rule-2); border-radius: 3px; padding: 10px 11px; min-width: 0; max-width: 100%; }
 input[type="number"] { width: 92px; font-variant-numeric: tabular-nums; }
 input[type="range"] { width: 100%; accent-color: var(--hema); }
