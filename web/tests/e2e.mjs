@@ -560,8 +560,10 @@ await test('Research Lab jump access reaches every analysis and report without c
   await nav.getByRole('button', { name: 'Cause-specific Cox' }).click();
   await page.waitForFunction(() => {
     const el = document.getElementById('research-action-cox');
-    return el && Math.abs(el.getBoundingClientRect().top - 18) < 90;
-  }, { timeout: 5000 });
+    if (!el) return false;
+    const rect = el.getBoundingClientRect();
+    return rect.height > 0 && rect.top >= 0 && rect.top < 110;
+  }, null, { timeout: 8000 });
   assert.equal(await page.evaluate(() => location.hash), routeBefore, 'jump navigation keeps the current Research run and route');
   // The first jump scrolls the quick-access bar out of view. Bring it back before
   // using the second control, just as a keyboard or touch user would after scrolling.
@@ -572,7 +574,7 @@ await test('Research Lab jump access reaches every analysis and report without c
     if (!el) return false;
     const rect = el.getBoundingClientRect();
     return rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
-  }, { timeout: 5000 });
+  }, null, { timeout: 8000 });
 });
 
 await test('theme toggle flips the colour scheme', async page => {
