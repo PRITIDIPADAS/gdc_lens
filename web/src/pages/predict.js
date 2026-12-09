@@ -61,6 +61,29 @@ function buildPassport(model, grid, res, p) {
   return { L, verdict, info, i };
 }
 
+function contributionPanel(model, profile) {
+  const result = profileContributions(model, profile);
+  return h('div', { class: 'impact-panel stack' },
+    h('div', { class: 'row wrap', style: { alignItems: 'baseline', justifyContent: 'space-between' } },
+      h('h3', { text: 'What drives this model score?' }),
+      h('span', { class: 'evidence-pill', text: 'Exact model decomposition' })),
+    h('p', { class: 'small ink2', text: `Combined relative hazard: ${fmt.num(result.combinedRelativeHazard, 2)}× the model reference profile. Each bar shows one input's contribution on the fitted log-hazard scale.` }),
+    h('div', { class: 'impact-list' }, result.parts.map(part =>
+      h('div', { class: 'impact-row' },
+        h('div', { class: 'impact-heading' },
+          h('b', { text: part.label }),
+          h('span', { class: 'num', text: fmt.num(part.relativeHazard, 2) + '×' })),
+        h('div', { class: 'impact-track' },
+          h('span', { class: 'impact-fill ' + (part.logHazard >= 0 ? 'impact-up' : 'impact-down'),
+            style: { width: Math.max(1, 100 * Math.abs(part.logHazard) / result.maxAbs) + '%' } })),
+        h('div', { class: 'impact-caption' },
+          h('span', { text: part.direction === 'matches' ? 'At reference level' : part.direction + ' modelled hazard' }),
+          h('span', { class: 'num', text: (part.logHazard > 0 ? '+' : '') + fmt.num(part.logHazard, 3) + ' log-HR' })),
+      ))),
+    h('p', { class: 'small muted', text: 'This is an exact decomposition of the fitted model, not a causal effect or a treatment recommendation.' }),
+  );
+}
+
 // ---------- unknown receptors ----------
 function dumbbell(a, b, max, w = 260) {
   const x0 = 6, x1 = w - 6, sx = v => x0 + (v / max) * (x1 - x0);
