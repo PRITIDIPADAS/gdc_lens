@@ -307,20 +307,30 @@ await test('chart tooltips remain inside the viewport and dismiss on scroll/navi
 });
 
 await test('rapid route changes never mount a stale asynchronous page', async page => {
-  let releaseModel;
-  const modelGate = new Promise(resolve => { releaseModel = resolve; });
-  await page.route('**/data/model.json', async route => {
-    await modelGate;
-    await route.continue();
+  // Delay the app's own fetch before it reaches the network. This remains deterministic
+  // when the offline service worker is active and does not rely on network interception.
+  await page.addInitScript(() => {
+    const originalFetch = window.fetch.bind(window);
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    window.__releaseGdcLensModel = release;
+    window.__gdcLensModelRequestStarted = false;
+    window.fetch = (input, init) => {
+      const requestUrl = typeof input === 'string' ? input : (input && input.url ? input.url : String(input));
+      if (requestUrl.endsWith('/data/model.json')) {
+        window.__gdcLensModelRequestStarted = true;
+        return gate.then(() => originalFetch(input, init));
+      }
+      return originalFetch(input, init);
+    };
   });
 
-  const modelRequest = page.waitForRequest(request => request.url().endsWith('/data/model.json'));
   await page.goto(BASE);
-  await modelRequest;
+  await page.waitForFunction(() => window.__gdcLensModelRequestStarted === true);
   await page.evaluate(() => { location.hash = '#/evidence'; });
   await page.getByRole('heading', { name: 'What the evidence shows', level: 1 }).waitFor({ timeout: 30000 });
 
-  releaseModel();
+  await page.evaluate(() => window.__releaseGdcLensModel());
   await page.waitForTimeout(500);
   assert.equal(await page.locator('#age-num').count(), 0, 'the abandoned prediction page never replaces the evidence page');
   assert.equal(await page.locator('#main .page-head h1').count(), 1, 'only the active page is mounted');
