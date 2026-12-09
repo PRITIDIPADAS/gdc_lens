@@ -62,10 +62,59 @@ function buildPassport(model, grid, res, p) {
 }
 
 const VERDICT_TEXT = {
-  SHOW: { cls: 'v-show', title: 'Show', kind: 'G', text: () => 'All five checks pass. The estimate rests on enough similar patients, is stable when any site is left out, and held up at sites the model had not seen.' },
-  'SHOW WITH CAUTION': { cls: 'v-caution', title: 'Show with caution', kind: 'A', text: (bad, k) => `No check fails, but ${bad} ${k > 1 ? 'are' : 'is'} borderline. Treat the estimate as approximate.` },
-  ABSTAIN: { cls: 'v-abstain', title: 'Estimate withheld', kind: 'R', text: (bad, k) => `${bad.charAt(0).toUpperCase()}${bad.slice(1)} ${k > 1 ? 'fail' : 'fails'}. There is not enough evidence to give a reliable number for this profile.` },
+  SHOW: { cls: 'v-show', title: 'Strong evidence', kind: 'G', text: () => 'All five profile-specific checks meet their pre-specified evidence criteria.' },
+  'SHOW WITH CAUTION': { cls: 'v-caution', title: 'Moderate evidence', kind: 'A', text: (borderline, n) => `${n} profile evidence ${n === 1 ? 'indicator is' : 'indicators are'} close to its pre-specified boundary: ${borderline}.` },
+  ABSTAIN: { cls: 'v-abstain', title: 'Limited evidence', kind: 'R', text: (outside, n) => `${outside.charAt(0).toUpperCase()}${outside.slice(1)} ${n === 1 ? 'is' : 'are'} outside the pre-specified profile evidence range. Review the individual evidence indicators below.` },
 };
+
+
+function profileContributions(model, profile) {
+  const reference = model.reference;
+  const base = model.lp(reference);
+  const inputs = [
+    ['Age', 'age'],
+    ['Tumour size (pT)', 'T'],
+    ['Lymph nodes (pN)', 'N'],
+    ['Oestrogen receptor', 'ER'],
+    ['Progesterone receptor', 'PR'],
+    ['HER2', 'HER2'],
+  ];
+  const parts = inputs.map(([label, key]) => {
+    const changed = { ...reference, [key]: profile[key] };
+    const logHazard = model.lp(changed) - base;
+    return { label, logHazard, relativeHazard: Math.exp(logHazard), direction: logHazard > 1e-9 ? 'increases' : logHazard < -1e-9 ? 'decreases' : 'matches' };
+  }).sort((a, b) => Math.abs(b.logHazard) - Math.abs(a.logHazard));
+  return {
+    parts,
+    combinedRelativeHazard: Math.exp(model.lp(profile) - base),
+    maxAbs: Math.max(.001, ...parts.map(x => Math.abs(x.logHazard))),
+    reference,
+  };
+}
+
+function contributionPanel(model, profile) {
+  const result = profileContributions(model, profile);
+  return h('div', { class: 'impact-panel stack' },
+    h('div', { class: 'row wrap', style: { alignItems: 'baseline', justifyContent: 'space-between' } },
+      h('h3', { text: 'What drives this model score?' }),
+      h('span', { class: 'evidence-pill', text: 'Exact model decomposition' })),
+    h('p', { class: 'small ink2', text: `Combined relative hazard: ${fmt.num(result.combinedRelativeHazard, 2)}× the model reference profile. Each bar shows one input’s contribution on the model’s log-hazard scale.` }),
+    h('div', { class: 'impact-list' }, result.parts.map(part =>
+      h('div', { class: 'impact-row' },
+        h('div', { class: 'impact-heading' },
+          h('b', { text: part.label }),
+          h('span', { class: 'num', text: fmt.num(part.relativeHazard, 2) + '×' })),
+        h('div', { class: 'impact-track' },
+          h('span', { class: 'impact-zero' }),
+          h('span', { class: 'impact-fill ' + (part.logHazard >= 0 ? 'impact-up' : 'impact-down'),
+            style: { width: Math.max(1, 100 * Math.abs(part.logHazard) / result.maxAbs) + '%' } })),
+        h('div', { class: 'impact-caption' },
+          h('span', { text: part.direction === 'matches' ? 'At reference level' : part.direction + ' modelled hazard' }),
+          h('span', { class: 'num', text: (part.logHazard > 0 ? '+' : '') + fmt.num(part.logHazard, 3) + ' log-HR' })),
+      ))),
+    h('p', { class: 'small muted', text: 'This is an exact decomposition of the fitted model, not a causal effect or a treatment recommendation.' }));
+}
+
 const NAMES = { support: 'the number of similar patients', stability: 'stability across sites', precision: 'precision', local: 'the held-out check', rules: 'the rule audit' };
 const listNames = ks => (ks.length > 1 ? `${ks.slice(0, -1).map(k => NAMES[k]).join(', ')} and ${NAMES[ks.at(-1)]}` : NAMES[ks[0]] || '');
 
@@ -82,7 +131,6 @@ function dumbbell(a, b, max, w = 260) {
 export async function render(root, ctx) {
   const [model, grid, res] = await Promise.all([loadModel(), loadGrid(), loadResults()]);
   let state = readParams(ctx.params);
-  let showAnyway = false;
 
   // ----- composer
   const ageNum = h('input', { type: 'number', min: AGE_MIN, max: AGE_MAX, step: 1, value: state.age, id: 'age-num', 'aria-label': 'Age in years' });
@@ -119,7 +167,7 @@ export async function render(root, ctx) {
     }
   };
   const draw = () => { drawResults(); };
-  const set = patch => { state = { ...state, ...patch }; showAnyway = false; sync(); ctx.setParams(state); draw(); };
+  const set = patch => { state = { ...state, ...patch }; sync(); ctx.setParams(state); draw(); };
   const debounced = debounce(draw, 40);
   ageRange.addEventListener('input', () => { state.age = +ageRange.value; ageNum.value = state.age; ctx.setParams(state); debounced(); });
   ageNum.addEventListener('input', () => { const v = +ageNum.value; if (Number.isFinite(v) && v >= AGE_MIN && v <= AGE_MAX) { state.age = Math.round(v); ageRange.value = state.age; ctx.setParams(state); debounced(); } });
@@ -136,7 +184,7 @@ export async function render(root, ctx) {
     const lo = tr(grid.lo36[pp.i]), hi = tr(grid.hi36[pp.i]);
     const bad = COMP.filter((c, j) => pp.L[j] === 'R'), amber = COMP.filter((c, j) => pp.L[j] === 'A');
     const v = VERDICT_TEXT[pp.verdict];
-    const withheld = pp.verdict === 'ABSTAIN' && !showAnyway;
+    const withheld = pp.verdict === 'ABSTAIN';
     const flagged = pp.verdict === 'ABSTAIN' ? bad : amber;
 
     clear(results);
@@ -147,8 +195,7 @@ export async function render(root, ctx) {
     // estimate
     const est = h('div', { class: 'estimate' }, peopleArray(r36, lo, hi, withheld),
       h('div', {}, withheld
-        ? [h('div', { class: 'est-big', text: 'Withheld' }), h('p', { class: 'est-line', style: { marginTop: '10px' }, text: 'The model still computes a number for every profile, but the evidence checks say it should not be relied on here.' }),
-          h('div', { class: 'row', style: { marginTop: '14px' } }, h('button', { class: 'btn', type: 'button', text: 'Show the estimate anyway', onclick: () => { showAnyway = true; draw(); } }))]
+        ? [h('div', { class: 'est-big', text: 'Evidence profile' }), h('p', { class: 'est-line', style: { marginTop: '10px' }, text: 'This profile falls outside the published evidence envelope. The five indicators below show the exact support, stability, precision, held-out and rule checks.' })]
         : [h('div', { class: 'est-big' }, fmt.pct(r36, r36 < 0.1 ? 1 : 0).replace('%', ''), h('small', { text: '% within 3 years' })),
           h('p', { class: 'est-line', text: `Of 100 patients with this profile, about ${Math.round(100 * r36)} die within 3 years. The plausible range is ${fmt.pct(lo)} to ${fmt.pct(hi)} (95% interval across refits).` }),
           h('div', { class: 'est-list' }, h('div', {}, h('b', { class: 'num', text: fmt.pct(r60) }), h('span', { class: 'small ink2', text: 'within 5 years' })), h('div', {}, h('b', { class: 'num', text: fmt.pct(r120) }), h('span', { class: 'small ink2', text: 'within 10 years' }))),
@@ -161,9 +208,11 @@ export async function render(root, ctx) {
 
     // passport
     results.append(h('div', { class: 'stack' },
-      h('h2', { text: 'Evidence behind this estimate' }),
-      h('div', { class: 'ledger', role: 'list' }, COMP.map((c, j) => h('div', { class: 'ledger-row', role: 'listitem' }, light(pp.L[j]), h('div', { class: 'ledger-name', text: pp.info[c].name }), h('div', { class: 'ledger-val' }, pp.info[c].val)))),
-      h('p', { class: 'small muted', text: `Computed from the six training cohorts only, at age ${rint(p.age)}. Thresholds were fixed before any result was seen. On held-out sites the verdicts describe how much evidence exists; they did not predict where calibration fails (see Evidence).` })));
+      h('h2', { text: 'Profile evidence' }),
+      h('div', { class: 'ledger', role: 'list' }, COMP.map((c, j) => h('div', { class: 'ledger-row', role: 'listitem' }, h('span', { class: 'evidence-pill tier-' + pp.L[j], text: ({G:'Strong',A:'Developing',R:'Limited'})[pp.L[j]] }), h('div', { class: 'ledger-name', text: pp.info[c].name }), h('div', { class: 'ledger-val' }, pp.info[c].val)))),
+      h('p', { class: 'small muted', text: `Calculated from the six training cohorts using thresholds set before the cross-site analysis. The Evidence page shows how the model performed at each held-out site.` })));
+
+    results.append(contributionPanel(model, p));
 
     // unknown receptors
     const unknown = ['ER', 'PR', 'HER2'].filter(r => p[r] === 'unk');
@@ -216,14 +265,14 @@ export async function render(root, ctx) {
         h('p', { class: 'small ink2', text: 'The threshold was chosen on out-of-fold predictions so that the upper 95% limit of observed mortality stays within the target. At held-out sites the rule kept observed mortality at or below 5% in 5 of 6 sites.' })));
     };
     sel.addEventListener('change', paint);
-    out.append(h('h3', { text: 'Safe to reassure?' }), h('div', { class: 'select-row' }, h('label', { for: 'alpha' }, 'Accept at most'), Object.assign(sel, { id: 'alpha' }), h('span', {}, 'of reassured patients dying within 3 years')), body);
+    out.append(h('h3', { text: 'Pre-specified risk threshold' }), h('div', { class: 'select-row' }, h('label', { for: 'alpha' }, 'Accept at most'), Object.assign(sel, { id: 'alpha' }), h('span', {}, 'of reassured patients dying within 3 years')), body);
     paint();
     return out;
   }
 
   const head = h('div', { class: 'page-head' },
-    h('h1', { text: 'How far can this prognosis be trusted?' }),
-    h('p', { class: 'lede', text: 'Enter a breast cancer profile. GDC Lens gives the 3- and 5-year mortality estimate from a model trained on TCGA-BRCA and METABRIC, and shows how much evidence stands behind it for exactly this profile.' }));
+    h('h1', { text: 'Explore a prognosis profile' }),
+    h('p', { class: 'lede', text: 'Explore 3-, 5- and 10-year mortality estimates, the fitted model’s exact feature contributions, profile-specific evidence indicators and the survival curve.' }));
   root.append(h('div', { class: 'wrap' }, head, h('div', { class: 'predict' }, composer, results)));
   draw();
 }
