@@ -193,8 +193,8 @@ export async function render(root, ctx) {
         const tier = pp.L[j];
         const label = tier === 'G' ? 'Within range' : tier === 'A' ? 'Near boundary' : 'Outside range';
         return h('div', { class: 'ledger-row', role: 'listitem' },
-          h('span', { class: 'evidence-pill tier-' + tier, text: label }),
           h('div', { class: 'ledger-name', text: pp.info[key].name }),
+          h('span', { class: 'evidence-pill tier-' + tier, text: label }),
           h('div', { class: 'ledger-val' }, pp.info[key].val),
         );
       })),
