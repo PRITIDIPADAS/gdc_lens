@@ -92,3 +92,37 @@ test('portfolio retains aggregate counters and privacy attestations but rejects 
   assert.deepEqual(entry.notes, ['Aggregate-only run.']);
   assert.equal(report.privacy.patient_level_rows_exported, false);
 });
+
+
+test('portfolio embeds cohort aggregate tables but filters identifier and row-level columns', () => {
+  clearPortfolioResults();
+  recordPortfolioResult({
+    id:'overview',route:'overview',title:'Held-out cohorts',
+    summary:{cohorts:2,patients_analysed:80},
+    aggregate_tables:{
+      cohort_metrics:{
+        scope:'cohort_aggregate',caption:'Retrospective cohort metrics',
+        columns:['site','patients','observed_expected','patient_id','raw_record'],
+        rows:[
+          ['TCGA',40,.51,'DO_NOT_EXPORT',{secret:'value'}],
+          ['METABRIC',40,1.12,'DO_NOT_EXPORT',{secret:'value'}],
+        ],
+      },
+      unsafe_patient_rows:{
+        scope:'patient_level',columns:['patient_id','risk'],rows:[['DO_NOT_EXPORT',.44]],
+      },
+    },
+  });
+  const report=buildPortfolioReport();
+  const entry=report.results[0];
+  assert.deepEqual(entry.aggregate_tables.cohort_metrics.columns,['site','patients','observed_expected']);
+  assert.deepEqual(entry.aggregate_tables.cohort_metrics.rows,[['TCGA',40,.51],['METABRIC',40,1.12]]);
+  assert.equal(entry.aggregate_tables.unsafe_patient_rows,undefined);
+  const html=portfolioReportHtml(report);
+  const csv=portfolioReportCsv(report);
+  assert.ok(html.includes('Retrospective cohort metrics'));
+  assert.ok(html.includes('METABRIC'));
+  assert.ok(csv.includes('table_cohort_metrics_row_2_observed_expected'));
+  assert.ok(!JSON.stringify(report).includes('DO_NOT_EXPORT'));
+  assert.ok(!JSON.stringify(report).includes('secret'));
+});
