@@ -205,3 +205,15 @@ export function sharedCsvPreflight(rows, options = {}) {
     privacy: { patient_rows_exported: false, direct_identifier_values_exported: false },
   };
 }
+
+
+export function retainMissingSubgroups(rows, columns, label = 'Missing / not reported') {
+  const fields = [...new Set((columns || []).filter(Boolean))];
+  return (rows || []).map(row => {
+    const copy = { ...row };
+    for (const column of fields) {
+      if (!String(copy[column] ?? '').trim()) copy[column] = label;
+    }
+    return copy;
+  });
+}
