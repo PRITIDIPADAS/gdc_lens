@@ -3,6 +3,33 @@ import { RUN_MANIFEST_BUILD } from './manifest.js';
 const STORAGE_KEY = 'gdclens.portfolio.v1';
 let memoryResults = [];
 
+const SENSITIVE_TABLE_COLUMN = /(patient[_-]?(id|name|email)|subject|direct_identifier|email|phone|address|birth|dob|mrn|passport|national_id|(^|_)(record|records|row|rows|prediction|predictions|profile|profiles)(_|$))/i;
+
+function cleanAggregateTables(tables) {
+  if (!tables || typeof tables !== 'object' || Array.isArray(tables)) return undefined;
+  const output = {};
+  for (const [name, table] of Object.entries(tables)) {
+    if (!table || table.scope !== 'cohort_aggregate' || !Array.isArray(table.columns) || !Array.isArray(table.rows)) continue;
+    const selectedColumns = table.columns.map((column,index)=>({column,index}))
+      .filter(item=>typeof item.column==='string' && !SENSITIVE_TABLE_COLUMN.test(item.column));
+    if (!selectedColumns.length) continue;
+    const rows = [];
+    for (const row of table.rows) {
+      if (!Array.isArray(row)) continue;
+      const cells = selectedColumns.map(item=>row[item.index]);
+      if (cells.some(value=>value!=null && !['string','number','boolean'].includes(typeof value))) continue;
+      rows.push(cells.map(value=>typeof value==='number'&&!Number.isFinite(value)?null:value));
+    }
+    output[name] = {
+      scope:'cohort_aggregate',
+      caption:String(table.caption||name).slice(0,300),
+      columns:selectedColumns.map(item=>item.column),
+      rows,
+    };
+  }
+  return Object.keys(output).length ? output : undefined;
+}
+
 function cleanValue(value, depth = 0) {
   if (depth > 4) return undefined;
   if (value == null || typeof value === 'boolean') return value;
@@ -16,6 +43,11 @@ function cleanValue(value, depth = 0) {
   if (typeof value === 'object') {
     const output = {};
     for (const [key, child] of Object.entries(value)) {
+      if (key === 'aggregate_tables') {
+        const safeTables = cleanAggregateTables(child);
+        if (safeTables) output.aggregate_tables = safeTables;
+        continue;
+      }
       const policyAttestation = new Set(['patient_level_rows_exported','patient_rows_exported','patient_identifiers_exported','direct_identifier_values_exported','source_patient_files_embedded','patient_input_values_saved','exact_predictor_profile_inputs_stored','exact_predictor_profile_inputs_exported']).has(key);
       const aggregateCount = typeof child === 'number' && /^(patient_count|row_count|record_count|n_rows|n_records|sample_size|patients_(analysed|analyzed|used|observed)|rows_(read|analysed|analyzed|used|observed)|records_(read|analysed|analyzed|used|observed))$/i.test(key);
       const sensitive = /(patient[_-]?(id|name|email)|subject|direct_identifier|email|phone|address|birth|dob|mrn|passport|national_id|raw|source_file|file_name|uploaded_file|prediction_rows|patient_rows|patient_records|profile_inputs|(^|_)(record|records|row|rows|prediction|predictions|profile|profiles)(_|$))/i.test(key);
@@ -49,6 +81,7 @@ export function recordPortfolioResult(entry) {
     recorded_at: entry.recorded_at || new Date().toISOString(),
     summary: entry.summary || {},
     metrics: entry.metrics || {},
+    aggregate_tables: entry.aggregate_tables || {},
     notes: entry.notes || [],
     evidence_type: entry.evidence_type || 'locally generated analysis',
     run_manifest: entry.run_manifest || null,
@@ -107,10 +140,15 @@ export function portfolioReportHtml(report) {
     const fields = Object.entries(item.summary || {}).concat(Object.entries(item.metrics || {}))
       .map(([key,value]) => '<tr><th>' + esc(key.replaceAll('_',' ')) + '</th><td>' + esc(value) + '</td></tr>').join('');
     const notes = (item.notes || []).map(note => '<li>' + esc(note) + '</li>').join('');
+    const aggregateTables = Object.entries(item.aggregate_tables || {}).map(([name,table]) => {
+      const head = table.columns.map(column=>'<th scope="col">'+esc(column.replaceAll('_',' '))+'</th>').join('');
+      const body = table.rows.map(row=>'<tr>'+row.map(value=>'<td>'+esc(value)+'</td>').join('')+'</tr>').join('');
+      return '<h3>'+esc(name.replaceAll('_',' '))+'</h3><p>'+esc(table.caption)+'</p><table><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table>';
+    }).join('');
     const manifest = item.run_manifest
       ? '<details><summary>Standard run manifest</summary><pre>' + esc(JSON.stringify(item.run_manifest,null,2)) + '</pre></details>'
       : '<p>No standard run manifest was captured for this section.</p>';
-    return '<section><h2>' + esc(item.title) + '</h2><p>' + esc(item.route) + ' · ' + esc(item.recorded_at) + '</p><table>' + fields + '</table><ul>' + notes + '</ul>' + manifest + '</section>';
+    return '<section><h2>' + esc(item.title) + '</h2><p>' + esc(item.route) + ' · ' + esc(item.recorded_at) + '</p><table>' + fields + '</table>' + aggregateTables + '<ul>' + notes + '</ul>' + manifest + '</section>';
   }).join('');
   return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GDC Lens portfolio report</title><style>body{font:15px/1.55 system-ui;max-width:960px;margin:40px auto;padding:0 24px;color:#202922}h1,h2{line-height:1.2}section{break-inside:avoid;margin:28px 0}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px;border-bottom:1px solid #d7dcd2}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><h1>GDC Lens cross-page research report</h1><p>Generated ' + esc(report.generated_at) + '</p><p>App version ' + esc(report.software.app_version) + ' · Git commit ' + esc(report.software.git_commit || 'not supplied') + '</p>' + sections + '<h2>Evidence gaps and external gates</h2><ul>' + report.evidence_gaps.map(item => '<li>' + esc(item) + '</li>').join('') + '</ul><p>Patient-level rows and direct identifiers are excluded. Report entries are aggregate summaries from this browser session only.</p></html>';
 }
@@ -121,6 +159,11 @@ export function portfolioReportCsv(report) {
     for (const [field,value] of Object.entries(item.summary || {}).concat(Object.entries(item.metrics || {}))) {
       if (value == null || typeof value === 'object') continue;
       rows.push([item.title,item.route,item.recorded_at,field,value]);
+    }
+    for (const [tableName,table] of Object.entries(item.aggregate_tables || {})) {
+      table.rows.forEach((row,index)=>row.forEach((value,columnIndex)=>{
+        rows.push([item.title,item.route,item.recorded_at,'table_'+tableName+'_row_'+(index+1)+'_'+table.columns[columnIndex],value]);
+      }));
     }
     const manifest = item.run_manifest;
     if (manifest) {
