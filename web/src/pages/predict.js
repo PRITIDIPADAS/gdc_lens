@@ -252,7 +252,7 @@ export async function render(root, ctx) {
           ...detail.parts.map(part=>['feature contribution',part.feature+'_log_hazard',part.logHazard]),
           ...detail.parts.map(part=>['feature contribution',part.feature+'_relative_hazard',part.relativeHazard]),
         ];
-        const content = rows.map(row=>row.map(value=>'"'+String(value ?? '').replaceAll('"','""')+'"').join(',')).join('\\n');
+        const content = rows.map(row=>row.map(value=>'"'+String(value ?? '').replaceAll('"','""')+'"').join(',')).join(String.fromCharCode(10));
         download('gdc_lens_profile_explanation.csv',content,'text/csv;charset=utf-8');
       } }),
     );
