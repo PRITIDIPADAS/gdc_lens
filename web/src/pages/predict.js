@@ -1,4 +1,4 @@
-import { h, svg, clear, fmt, debounce } from '../lib/dom.js';
+import { h, svg, clear, fmt, debounce, download } from '../lib/dom.js';
 import { loadModel, loadGrid, loadResults } from '../lib/data.js';
 import { figure, xy, SERIES } from '../lib/charts.js';
 import { seg, table, note } from '../lib/ui.js';
