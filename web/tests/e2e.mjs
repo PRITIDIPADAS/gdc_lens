@@ -173,7 +173,7 @@ await test('external fairness: synthetic predictions render intersectional calib
   for (let i = 0; i < 120; i++) {
     referenceRows.push([45 + (i % 30), String(1 + (i % 3)), String(i % 3), i % 4 === 0 ? 'neg' : 'pos', i % 5 === 0 ? 'neg' : 'pos', i % 6 === 0 ? 'unk' : 'neg'].join(','));
   }
-  fs.writeFileSync(referenceFile, referenceRows.join('\\n'));
+  fs.writeFileSync(referenceFile, referenceRows.join('\n'));
   await page.locator('#f-reference').setInputFiles(referenceFile);
   await page.waitForSelector('text=/Training reference loaded/');
   await page.click('button:has-text("Run external-model evaluation")');
