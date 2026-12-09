@@ -3,6 +3,7 @@ import { loadResults } from '../lib/data.js';
 import { figure, forest, xy, SERIES, niceTicks } from '../lib/charts.js';
 import { table, section } from '../lib/ui.js';
 import { recordPortfolioResult } from '../lib/portfolio.js';
+import { createRunManifest } from '../lib/manifest.js';
 
 const SITES = ['TCGA', 'M1', 'M2', 'M3', 'M4', 'M5'];
 const SITE_NAME = { TCGA: 'TCGA-BRCA (GDC)', M1: 'METABRIC cohort 1', M2: 'METABRIC cohort 2', M3: 'METABRIC cohort 3', M4: 'METABRIC cohort 4', M5: 'METABRIC cohort 5' };
@@ -297,6 +298,7 @@ export async function render(root) {
     summary:{evaluation_sites:res.cohorts.length,site_metric_rows:heldOutSiteRows.length,pre_specified_hypotheses:Object.keys(res.verdicts || {}).length},
     metrics:{pooled_uno_c:pooledUno?.est,pooled_uno_ci_lower:pooledUno?.lo,pooled_uno_ci_upper:pooledUno?.hi,site_prediction_interval_lower:pooledUno?.pi_lo,site_prediction_interval_upper:pooledUno?.pi_hi},
     evidence_type:'precomputed held-out cohort analysis',
+    run_manifest:createRunManifest({route:'evidence',engine:'browser-rendered held-out evidence',sourceKind:'repository-held-out cohort results',sourceRows:res.cohorts.reduce((sum,item)=>sum+(item.n||0),0),modelIdentifier:'GDC Lens clinical Cox model',configuration:{model:'clinical',horizon_months:36,held_out_sites:res.cohorts.length,pooled_metric:'Uno concordance'}}),
     notes:['Discrimination and calibration are separate: a pooled Uno C does not establish transportable absolute risk.'],
   });
   root.append(h('div', { class: 'wrap' },
