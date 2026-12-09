@@ -1,5 +1,5 @@
 import './style.css';
-import { h, svg, clear, store, disposePage } from './lib/dom.js';
+import { h, svg, clear, store, disposePage, registerPageCleanup } from './lib/dom.js';
 
 const ROUTES = {
   overview: { label: 'Overview', title: 'Research overview', load: () => import('./pages/overview.js') },
@@ -17,9 +17,10 @@ const DEFAULT = 'overview';
 const NAME = 'GDC Lens';
 
 const lens = () => svg('svg', { viewBox: '0 0 64 64', 'aria-hidden': 'true' },
-  svg('circle', { cx: 27, cy: 27, r: 17, fill: 'none', stroke: 'var(--eosin)', 'stroke-width': 5 }),
-  svg('path', { d: 'M40 40l15 15', stroke: 'var(--eosin)', 'stroke-width': 5, 'stroke-linecap': 'square' }),
-  svg('circle', { cx: 27, cy: 27, r: 3, fill: 'var(--s3)' }));
+  svg('circle', { cx: 32, cy: 32, r: 23, fill: 'none', stroke: 'var(--hema)', 'stroke-width': 2.5 }),
+  svg('circle', { cx: 32, cy: 32, r: 11, fill: 'none', stroke: 'var(--eosin)', 'stroke-width': 3 }),
+  svg('path', { d: 'M32 2v9M32 53v9M2 32h9M53 32h9', fill: 'none', stroke: 'var(--hema)', 'stroke-width': 2.5, 'stroke-linecap': 'square' }),
+  svg('circle', { cx: 32, cy: 32, r: 3, fill: 'var(--eosin)' }));
 
 const sun = () => svg('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'aria-hidden': 'true' },
   svg('circle', { cx: 12, cy: 12, r: 4 }), svg('path', { d: 'M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4' }));
@@ -59,7 +60,12 @@ function buildChrome() {
     installBtn.hidden = true;
   });
   addEventListener('appinstalled', () => { installPrompt = null; installBtn.hidden = true; });
-  const setIcon = () => { clear(themeBtn); themeBtn.append(isDark() ? sun() : moon()); };
+  const setIcon = () => {
+    clear(themeBtn);
+    themeBtn.append(isDark() ? sun() : moon());
+    themeBtn.setAttribute('aria-label', isDark() ? 'Switch to light theme' : 'Switch to dark theme');
+    themeBtn.setAttribute('aria-pressed', String(isDark()));
+  };
   themeBtn.addEventListener('click', () => {
     const next = isDark() ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', next);
@@ -68,12 +74,18 @@ function buildChrome() {
   });
   setIcon();
   const nav = h('nav', { class: 'nav', 'aria-label': 'Sections' },
-    NAV_ROUTES.map(k => h('a', { href: `#/${k}`, 'data-route': k, text: ROUTES[k].label })));
-  top.append(h('div', { class: 'top-in' },
-    h('a', { class: 'brand', href: `#/${DEFAULT}`, 'aria-label': `${NAME}, home` }, lens(), h('span', { class: 'brand-word', text: NAME })),
-    nav, h('div', { class: 'tools' },
-      h('a', { class: 'btn quiet', href: 'https://github.com/PRITIDIPADAS/gdc_lens', target: '_blank', rel: 'noopener', text: 'Code' }),
-      installBtn, connection, themeBtn)));
+    NAV_ROUTES.map(k => h('a', { href: `#/${k}`, 'data-route': k, title: ROUTES[k].title, text: ROUTES[k].label })));
+  top.append(
+    h('div', { class: 'top-in' },
+      h('a', { class: 'brand', href: `#/${DEFAULT}`, 'aria-label': `${NAME}, home` },
+        lens(),
+        h('span', { class: 'brand-copy' },
+          h('span', { class: 'brand-word', text: NAME }),
+          h('span', { class: 'brand-descriptor', text: 'Cohort transportability research' }))),
+      h('div', { class: 'tools' },
+        h('a', { class: 'btn quiet', href: 'https://github.com/PRITIDIPADAS/gdc_lens', target: '_blank', rel: 'noopener', text: 'Source code' }),
+        installBtn, connection, themeBtn)),
+    h('div', { class: 'nav-band' }, h('div', { class: 'nav-in' }, nav)));
   document.getElementById('foot').append(h('div', { class: 'foot-in' },
     h('p', {}, h('b', { text: 'Research use only. ' }), 'GDC Lens is not a medical device and does not provide individual-care recommendations.'),
     h('p', {}, 'The cohort analysis uses TCGA-BRCA through the NCI Genomic Data Commons and five METABRIC cohorts through cBioPortal. Uploaded CSV files are processed in this browser. The Live GDC page makes requests for public records.'),
@@ -85,6 +97,35 @@ function parseHash() {
   const [path, query] = raw.split('?');
   const name = ROUTES[path] ? path : DEFAULT;
   return { name, params: new URLSearchParams(query || '') };
+}
+
+
+function installPageIndex(root) {
+  if (root.querySelector('.research-quick-access')) return;
+  let observer = null;
+  const install = () => {
+    if (root.querySelector('.page-index')) return true;
+    const sections = [...root.querySelectorAll('section.section[id]')]
+      .map(section => ({ section, title: section.querySelector('.section-head h2')?.textContent?.trim() || '' }))
+      .filter(item => item.title);
+    const pageHead = root.querySelector('.page-head');
+    if (!pageHead || sections.length < 4) return false;
+    const buttons = sections.map(({ section, title }) => h('button', {
+      type: 'button',
+      text: title,
+      onclick: () => section.scrollIntoView({ block: 'start', behavior: 'auto' }),
+    }));
+    pageHead.after(h('nav', { class: 'page-index', 'aria-label': 'On this page' },
+      h('span', { class: 'page-index-label', text: 'On this page' }), ...buttons));
+    return true;
+  };
+  if (install()) return;
+  if (typeof MutationObserver !== 'function') return;
+  observer = new MutationObserver(() => {
+    if (install()) observer.disconnect();
+  });
+  observer.observe(root, { childList: true, subtree: true });
+  registerPageCleanup(() => observer?.disconnect(), root);
 }
 
 let token = 0;
@@ -122,6 +163,7 @@ async function show() {
     };
 
     await mod.render(stage, ctx);
+    if (my === token) installPageIndex(stage);
     if (my !== token) {
       disposePage(stage);
       return;
