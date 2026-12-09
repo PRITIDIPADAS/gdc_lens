@@ -15,7 +15,7 @@ function cleanValue(value, depth = 0) {
     const output = {};
     for (const [key, child] of Object.entries(value)) {
       const policyAttestation = new Set(['patient_level_rows_exported','patient_rows_exported','patient_identifiers_exported','direct_identifier_values_exported','source_patient_files_embedded','patient_input_values_saved']).has(key);
-      const aggregateCount = typeof child === 'number' && /^(patient_count|patients_(analysed|analyzed|used|observed)|rows_(read|analysed|analyzed|used|observed)|records_(read|analysed|analyzed|used|observed))$/i.test(key);
+      const aggregateCount = typeof child === 'number' && /^(patient_count|row_count|record_count|n_rows|n_records|sample_size|patients_(analysed|analyzed|used|observed)|rows_(read|analysed|analyzed|used|observed)|records_(read|analysed|analyzed|used|observed))$/i.test(key);
       const sensitive = /(patient[_-]?(id|name|email)|subject|direct_identifier|email|phone|address|birth|dob|mrn|passport|national_id|raw|source_file|file_name|uploaded_file|prediction_rows|patient_rows|patient_records|profile_inputs|(^|_)(record|records|row|rows|prediction|predictions|profile|profiles)(_|$))/i.test(key);
       if (sensitive && !policyAttestation && !aggregateCount) continue;
       const safe = cleanValue(child, depth + 1);
@@ -49,6 +49,7 @@ export function recordPortfolioResult(entry) {
     metrics: entry.metrics || {},
     notes: entry.notes || [],
     evidence_type: entry.evidence_type || 'locally generated analysis',
+    run_manifest: entry.run_manifest || null,
   });
   memoryResults = memoryResults.filter(item => item.id !== result.id);
   memoryResults.push(result);
@@ -79,7 +80,9 @@ export function buildPortfolioReport({ appVersion = '1.1.0', gitCommit = null } 
     product: 'GDC Lens',
     generated_at: new Date().toISOString(),
     software: { app_version: appVersion, git_commit: gitCommit },
-    included_sections: results.map(item => ({ id: item.id, route: item.route, title: item.title, recorded_at: item.recorded_at })),
+    run_manifest_schema: 'gdclens.run_manifest.v1',
+    manifest_coverage: { sections_with_manifest: results.filter(item => item.run_manifest?.schema === 'gdclens.run_manifest.v1').length, total_sections: results.length },
+    included_sections: results.map(item => ({ id: item.id, route: item.route, title: item.title, recorded_at: item.recorded_at, has_run_manifest: item.run_manifest?.schema === 'gdclens.run_manifest.v1' })),
     results,
     evidence_gaps: [
       'Retrospective analyses do not establish prospective clinical performance or clinical utility.',
