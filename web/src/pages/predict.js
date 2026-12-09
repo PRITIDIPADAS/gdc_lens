@@ -157,7 +157,7 @@ export async function render(root, ctx) {
 
     clear(results);
 
-    results.append(h('div', { class: 'evidence-summary stack' },
+    results.append(h('div', { class: 'evidence-summary stack', id: 'predict-profile-evidence' },
       h('div', { class: 'row wrap', style: { justifyContent: 'space-between', alignItems: 'baseline' } },
         h('h2', { text: 'Profile evidence' }),
         h('span', { class: 'evidence-pill', text: within + ' of 5 criteria within range' })),
@@ -169,7 +169,7 @@ export async function render(root, ctx) {
       h('p', { class: 'small ink2', text: 'The profile indicators describe the amount and pattern of evidence represented in the six training cohorts. The model estimate is displayed alongside them for every profile.' }),
     ));
 
-    const est = h('div', { class: 'estimate' },
+    const est = h('div', { class: 'estimate', id: 'predict-risk-estimate' },
       peopleArray(r36, lo, hi),
       h('div', {},
         h('div', { class: 'est-big' }, fmt.pct(r36, r36 < 0.1 ? 1 : 0).replace('%', ''), h('small', { text: '% within 3 years' })),
@@ -187,7 +187,7 @@ export async function render(root, ctx) {
     );
     results.append(est);
 
-    results.append(h('div', { class: 'stack' },
+    results.append(h('div', { class: 'stack', id: 'predict-evidence-indicators' },
       h('h3', { text: 'Evidence indicators' }),
       h('div', { class: 'ledger', role: 'list' }, COMP.map((key, j) => {
         const tier = pp.L[j];
@@ -270,7 +270,7 @@ export async function render(root, ctx) {
         {caption:'Side-by-side model comparison for the two locally saved profiles',left:[0]},
       );
     }
-    results.append(h('div',{class:'stack profile-comparison'},
+    results.append(h('div',{class:'stack profile-comparison',id:'predict-profile-comparison'},
       h('h3',{text:'Compare two profiles'}),
       h('p',{class:'small ink2',text:'Save the current inputs as profile A, change the composer, then save profile B. The side-by-side table is calculated with the same fitted model and does not estimate a treatment effect. These temporary comparison profiles remain in this page only.'}),
       comparisonActions,
@@ -281,7 +281,7 @@ export async function render(root, ctx) {
     results.append(note('The explanation CSV is generated only when you click its download control. It contains the input values for the profile currently displayed, together with model estimates and fitted feature contributions.'));
 
     const scenarios = oneVariableComparisons(model, p, 36, k);
-    results.append(h('div', { class: 'stack scenario-comparison' },
+    results.append(h('div', { class: 'stack scenario-comparison', id: 'predict-one-variable-scenarios' },
       h('h3', { text: 'Compare one input at a time' }),
       h('p', { class: 'small ink2', text: 'Each row changes one input from the current profile and holds the other five fixed. These are mathematical model comparisons, not causal estimates or predictions of what treatment would change.' }),
       table(['Input', 'Current value', 'Alternative', '3-year risk', 'Change from current'], scenarios.map(row => [
@@ -306,7 +306,7 @@ export async function render(root, ctx) {
     // curve
     const cur = model.curve(p, k, 120), avg = Array.from({ length: 121 }, (_, t) => [t, 1 - Math.exp(-k * model.H0(t))]);
     const ymax = Math.min(1, Math.max(0.1, Math.ceil(Math.max(cur[120].risk, avg[120][1], hi) * 10) / 10));
-    results.append(figure({
+    const survivalFigure = figure({
       title: 'Risk of death over time',
       legend: [{ name: 'This profile', color: SERIES[0], kind: 'line' }, { name: 'Average training patient', color: 'var(--muted)', kind: 'line' }],
       caption: h('span', {}, 'Cumulative probability of death from any cause, months since diagnosis. The average training patient has every input at its training mean. The vertical mark at 36 months is the 95% range from bootstrap refits; later horizons have no interval. Move along the chart with the arrow keys.'),
@@ -318,14 +318,16 @@ export async function render(root, ctx) {
           { name: 'This profile', color: SERIES[0], pts: cur.map(q => [q.t, q.risk]) },
           { name: '3-year range', color: SERIES[0], kind: 'points', pts: [[36, r36]], whisk: [[lo, hi]] }] }),
       table: () => ({ head: ['Months', 'This profile', 'Average training patient'], rows: [0, 6, 12, 24, 36, 48, 60, 84, 108, 120].map(t => [String(t), fmt.pct(cur[t].risk, 1), fmt.pct(avg[t][1], 1)]) }),
-    }));
+    });
+    survivalFigure.id = 'predict-survival-curve';
+    results.append(survivalFigure);
 
     // reassurance rule
     results.append(reassurance(res, r36));
   }
 
   function reassurance(res, r36) {
-    const out = h('div', { class: 'stack' });
+    const out = h('div', { class: 'stack', id: 'predict-risk-threshold' });
     const sel = h('select', { 'aria-label': 'Target mortality by 3 years' }, ['0.05', '0.075', '0.1'].map(a => h('option', { value: a, text: `${100 * a}%` })));
     const body = h('div', { class: 'stack' });
     const paint = () => {
@@ -348,6 +350,19 @@ export async function render(root, ctx) {
   const head = h('div', { class: 'page-head' },
     h('h1', { text: 'Explore a prognosis profile' }),
     h('p', { class: 'lede', text: 'Explore 3-, 5- and 10-year mortality estimates, the fitted model’s exact feature contributions, profile-specific evidence indicators and the survival curve.' }));
-  root.append(h('div', { class: 'wrap' }, head, h('div', { class: 'predict' }, composer, results)));
+  const jump = (label, id) => h('button', { type: 'button', text: label, onclick: () => {
+    document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: 'auto' });
+  }});
+  const resultIndex = h('nav', { class: 'page-index', 'aria-label': 'Predictor results' },
+    h('span', { class: 'page-index-label', text: 'Jump to' }),
+    jump('Profile evidence', 'predict-profile-evidence'),
+    jump('Risk estimate', 'predict-risk-estimate'),
+    jump('Evidence indicators', 'predict-evidence-indicators'),
+    jump('Feature contributions', 'predict-feature-contributions'),
+    jump('Compare profiles', 'predict-profile-comparison'),
+    jump('One-input scenarios', 'predict-one-variable-scenarios'),
+    jump('Survival curve', 'predict-survival-curve'),
+    jump('Risk threshold', 'predict-risk-threshold'));
+  root.append(h('div', { class: 'wrap' }, head, resultIndex, h('div', { class: 'predict' }, composer, results)));
   draw();
 }
