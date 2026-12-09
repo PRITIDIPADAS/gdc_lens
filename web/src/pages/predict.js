@@ -214,7 +214,7 @@ export async function render(root, ctx) {
 
   function reassurance(res, r36) {
     const out = h('div', { class: 'stack' });
-    const sel = h('select', { 'aria-label': 'Acceptable chance of a missed death' }, ['0.05', '0.075', '0.1'].map(a => h('option', { value: a, text: `${100 * a}%` })));
+    const sel = h('select', { 'aria-label': 'Target mortality by 3 years' }, ['0.05', '0.075', '0.1'].map(a => h('option', { value: a, text: `${100 * a}%` })));
     const body = h('div', { class: 'stack' });
     const paint = () => {
       const r = res.rule_final[sel.value];
@@ -228,7 +228,7 @@ export async function render(root, ctx) {
         h('p', { class: 'small ink2', text: 'The threshold was chosen on out-of-fold predictions so that the upper 95% limit of observed mortality stays within the target. At held-out sites the rule kept observed mortality at or below 5% in 5 of 6 sites.' })));
     };
     sel.addEventListener('change', paint);
-    out.append(h('h3', { text: 'Pre-specified risk threshold' }), h('div', { class: 'select-row' }, h('label', { for: 'alpha' }, 'Accept at most'), Object.assign(sel, { id: 'alpha' }), h('span', {}, 'of reassured patients dying within 3 years')), body);
+    out.append(h('h3', { text: 'Pre-specified risk threshold' }), h('div', { class: 'select-row' }, h('label', { for: 'alpha' }, 'Accept at most'), Object.assign(sel, { id: 'alpha' }), h('span', {}, 'target mortality among patients at or below the risk threshold, by 3 years')), body);
     paint();
     return out;
   }
