@@ -143,6 +143,12 @@ await test('overview: judges see the central result, data and research boundarie
   assert.ok(await page.locator('text=1,175').count()>=1);
   assert.ok(await page.locator('text=Ranking travels better than the risk estimate.').count()>=1);
   assert.ok(await page.locator('text=This is retrospective evidence, not clinical validation.').count()>=1);
+  assert.equal(await page.locator('.overview-tool-index').count(), 1, 'the opening route directory is unique');
+  const directoryPrecedesEvidence = await page.locator('.overview-tool-index').evaluate(index => {
+    const finding = document.querySelector('.overview-finding');
+    return !!finding && !!(index.compareDocumentPosition(finding) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  assert.ok(directoryPrecedesEvidence, 'the complete route directory appears before the detailed findings');
   for (const route of ['predict','evidence','labels','hospital','fairness','live','research','methods']) {
     assert.equal(await page.locator('.overview-tools a[href="#/' + route + '"]').count(), 1, route + ' is linked from the overview index');
   }
