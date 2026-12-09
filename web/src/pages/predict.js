@@ -3,6 +3,7 @@ import { loadModel, loadGrid, loadResults } from '../lib/data.js';
 import { figure, xy, SERIES } from '../lib/charts.js';
 import { seg, table } from '../lib/ui.js';
 import { recordPortfolioResult } from '../lib/portfolio.js';
+import { createRunManifest } from '../lib/manifest.js';
 import { gridIndex, rint, clamp, AGE_MIN, AGE_MAX, profileContributions, oneVariableComparisons } from '../lib/model.js';
 
 const DEFAULTS = { age: 58, T: 2, N: 0, ER: 'pos', PR: 'pos', HER2: 'neg', kappa: 1 };
@@ -216,6 +217,7 @@ export async function render(root, ctx) {
           HER2_log_hazard_contribution: detail.parts.find(x => x.feature === 'HER2')?.logHazard,
         },
         evidence_type: 'user-initiated local model explanation; no profile input values are stored',
+        run_manifest: createRunManifest({route:'predict',engine:'browser-local profile explanation',sourceKind:'user-initiated model explanation; input values excluded',modelIdentifier:'GDC Lens clinical Cox model ' + String(model.version || 'bundled'),configuration:{horizons_months:[36,60,120],profile_inputs_persisted:false}}),
         notes: ['This is a mathematical decomposition of the fitted model, not a causal explanation or treatment recommendation.'],
       });
       saveExplanation.textContent = 'Aggregate explanation added to this tab report';
