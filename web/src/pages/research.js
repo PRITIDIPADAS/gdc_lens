@@ -315,7 +315,7 @@ export async function render(root) {
       recordPortfolioResult({
         id:'research-lab',route:'research',title:'Research Lab analysis',
         summary:{rows_read:preflight.summary.rows,usable_time_event_rows:preflight.summary.usable_time_event_rows,known_horizon_status:preflight.summary.known_horizon_status,early_censored:preflight.summary.early_censored,centres:preflight.summary.centres},
-        metrics:{competing_risk_causes:competing?.causes?.length ?? null,survival_lower_bound_status:conformal?.status ?? 'not run',selected_lower_bound_tau:conformal?.selected_tau ?? null,subgroup_groups:fairness?.groups?.length ?? null,transport_stress_scenarios:stress?.scenarios?.length ?? null},
+        metrics:{competing_risk_causes:competing?.causes?.length ?? null,cause_specific_cox_causes:causeSpecific?.results?.length ?? null,cause_specific_cox_fitted:causeSpecific?.results?.filter(result=>result.status==='FITTED').length ?? null,survival_lower_bound_status:conformal?.status ?? 'not run',selected_lower_bound_tau:conformal?.selected_tau ?? null,subgroup_groups:fairness?.groups?.length ?? null,transport_stress_scenarios:stress?.scenarios?.length ?? null},
         evidence_type:'browser-local research lab; aggregate run summary only',
         run_manifest:provenance?.run_manifest,
         notes:['Synthetic stress scenarios are method checks, not external validation evidence.','The focused survival lower-bound selector is not a universal finite-sample coverage certificate.'],
