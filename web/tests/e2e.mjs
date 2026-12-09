@@ -102,6 +102,8 @@ await test('cross-page portfolio report collects aggregate Overview and Evidence
   const summary = page.locator('#portfolio-summary');
   await summary.getByText('Held-out multi-cohort study evidence').waitFor();
   await summary.getByText('Held-out site evidence analysis').waitFor();
+  await summary.getByRole('heading',{name:'Source-separated evaluation atlas'}).waitFor();
+  await summary.getByText(/Six held-out public TCGA-BRCA \/ METABRIC cohorts/).waitFor();
 
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -121,6 +123,11 @@ await test('cross-page portfolio report collects aggregate Overview and Evidence
   assert.equal(report.run_manifest_schema,'gdclens.run_manifest.v1');
   assert.equal(report.manifest_coverage.sections_with_manifest,3);
   assert.ok(report.results.every(x=>x.run_manifest?.schema==='gdclens.run_manifest.v1'));
+  assert.equal(report.evaluation_atlas.schema,'gdclens.evaluation_atlas.v1');
+  assert.equal(report.evaluation_atlas.entries.length,3);
+  assert.ok(report.evaluation_atlas.pooling_policy.includes('not pooled'));
+  assert.ok(report.evaluation_atlas.entries.some(x=>x.evaluation_summary.kind==='held_out_site_validation'));
+  assert.ok(report.evaluation_atlas.entries.some(x=>x.evaluation_summary.kind==='censoring_label_bias_comparison'));
   assert.equal(report.results[0].run_manifest.software.app_version,'1.1.0');
   assert.equal(report.results[0].run_manifest.software.dependency_versions.vite,'5.4.21');
   assert.ok(!body.includes('patient_id'));
