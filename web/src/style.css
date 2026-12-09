@@ -413,6 +413,7 @@ button { color: inherit; }
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .seg button[aria-checked="true"]{color:#142018}}
 .seg button:focus-visible { outline-offset: -3px; }
 .seg small { display: block; font-size: 12px; opacity: 1; color: var(--ink-2); font-weight: 400; margin-top: 2px; }
+.seg button[aria-checked="true"] small { color: inherit; }
 input[type="number"],select,input[type="text"],input[type="file"],input[type="email"],textarea { font: 500 14px var(--font-ui); color: var(--ink); background: var(--surface); border: 1px solid var(--rule-2); border-radius: 3px; padding: 10px 11px; min-width: 0; max-width: 100%; }
 input[type="number"] { width: 92px; font-variant-numeric: tabular-nums; }
 input[type="range"] { width: 100%; accent-color: var(--hema); }
