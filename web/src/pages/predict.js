@@ -2,7 +2,7 @@ import { h, svg, clear, fmt, debounce } from '../lib/dom.js';
 import { loadModel, loadGrid, loadResults } from '../lib/data.js';
 import { figure, xy, SERIES } from '../lib/charts.js';
 import { light, seg } from '../lib/ui.js';
-import { gridIndex, rint, clamp, AGE_MIN, AGE_MAX } from '../lib/model.js';
+import { gridIndex, rint, clamp, AGE_MIN, AGE_MAX, profileContributions } from '../lib/model.js';
 
 const DEFAULTS = { age: 58, T: 2, N: 0, ER: 'pos', PR: 'pos', HER2: 'neg', kappa: 1 };
 const PRESETS = [
@@ -67,30 +67,6 @@ const VERDICT_TEXT = {
   ABSTAIN: { cls: 'v-abstain', title: 'Limited evidence', kind: 'R', text: (outside, n) => `${outside.charAt(0).toUpperCase()}${outside.slice(1)} ${n === 1 ? 'is' : 'are'} outside the pre-specified profile evidence range. Review the individual evidence indicators below.` },
 };
 
-
-function profileContributions(model, profile) {
-  const reference = model.reference;
-  const base = model.lp(reference);
-  const inputs = [
-    ['Age', 'age'],
-    ['Tumour size (pT)', 'T'],
-    ['Lymph nodes (pN)', 'N'],
-    ['Oestrogen receptor', 'ER'],
-    ['Progesterone receptor', 'PR'],
-    ['HER2', 'HER2'],
-  ];
-  const parts = inputs.map(([label, key]) => {
-    const changed = { ...reference, [key]: profile[key] };
-    const logHazard = model.lp(changed) - base;
-    return { label, logHazard, relativeHazard: Math.exp(logHazard), direction: logHazard > 1e-9 ? 'increases' : logHazard < -1e-9 ? 'decreases' : 'matches' };
-  }).sort((a, b) => Math.abs(b.logHazard) - Math.abs(a.logHazard));
-  return {
-    parts,
-    combinedRelativeHazard: Math.exp(model.lp(profile) - base),
-    maxAbs: Math.max(.001, ...parts.map(x => Math.abs(x.logHazard))),
-    reference,
-  };
-}
 
 function contributionPanel(model, profile) {
   const result = profileContributions(model, profile);
