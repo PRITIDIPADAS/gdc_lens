@@ -14,7 +14,10 @@ function cleanValue(value, depth = 0) {
   if (typeof value === 'object') {
     const output = {};
     for (const [key, child] of Object.entries(value)) {
-      if (/(patient[_-]?(id|name|email)|subject|direct_identifier|email|phone|address|birth|dob|mrn|passport|national_id|raw|source_file|file_name|uploaded_file|prediction_rows|patient_rows|patient_records|profile_inputs|(^|_)(record|records|row|rows|prediction|predictions|profile|profiles)(_|$))/i.test(key)) continue;
+      const policyAttestation = new Set(['patient_level_rows_exported','patient_rows_exported','patient_identifiers_exported','direct_identifier_values_exported','source_patient_files_embedded','patient_input_values_saved']).has(key);
+      const aggregateCount = typeof child === 'number' && /^(patient_count|patients_(analysed|analyzed|used|observed)|rows_(read|analysed|analyzed|used|observed)|records_(read|analysed|analyzed|used|observed))$/i.test(key);
+      const sensitive = /(patient[_-]?(id|name|email)|subject|direct_identifier|email|phone|address|birth|dob|mrn|passport|national_id|raw|source_file|file_name|uploaded_file|prediction_rows|patient_rows|patient_records|profile_inputs|(^|_)(record|records|row|rows|prediction|predictions|profile|profiles)(_|$))/i.test(key);
+      if (sensitive && !policyAttestation && !aggregateCount) continue;
       const safe = cleanValue(child, depth + 1);
       if (safe !== undefined) output[key] = safe;
     }
