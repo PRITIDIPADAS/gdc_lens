@@ -181,6 +181,7 @@ await test('external fairness: synthetic predictions render intersectional calib
   assert.ok(await page.locator('#fairness-results table').count() >= 1, 'subgroup metric table visible');
   assert.ok(await page.locator('#fairness-calibration table').count() >= 1, 'risk-bin calibration table visible');
   assert.equal(await page.locator('#fairness-calibration figure.fig').count(), 1, 'predicted-versus-observed calibration plot visible');
+  await page.locator('#fairness-calibration button.fig-toggle').click();
   assert.ok(await page.locator('#fairness-calibration').innerText().then(t => t.includes('95% observed interval')), 'Greenwood uncertainty intervals appear in the calibration table');
   assert.ok(await page.locator('#fairness-density table').count() >= 1, 'feature-level training/evaluation shift table visible');
   assert.ok(await page.locator('#fairness-conformal').innerText().then(t => t.includes('Observed coverage')), 'conformal coverage is visible');
@@ -223,7 +224,7 @@ await test('live GDC: falls back to the snapshot when the service is unreachable
   await page.route('https://api.gdc.cancer.gov/**', route => route.abort());
   page.__allowedErrors = ['Failed to load resource', 'net::ERR', 'blocked', 'CORS'];
   await go(page, 'live');
-  await page.waitForSelector('text=/Showing the snapshot recorded when this site was built/', { timeout: 30000 });
+  await page.waitForSelector('text=/The page is showing the repository snapshot recorded/', { timeout: 30000 });
   assert.ok(await page.locator('text=Snapshot values').count() >= 1);
 });
 
