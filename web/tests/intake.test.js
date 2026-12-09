@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sharedCsvPreflight } from '../src/lib/intake.js';
+import { sharedCsvPreflight, retainMissingSubgroups } from '../src/lib/intake.js';
 
 test('shared intake maps hospital profile columns and normalises time units', () => {
   const rows = [
@@ -90,7 +90,7 @@ test('shared intake requires a centre column for centre-resampled fairness analy
   assert.ok(result.errors.some(message => message.includes('centre / cluster column is required')));
 });
 
-test('shared intake blocks missing selected subgroup categories and detects generic name columns', () => {
+test('shared intake retains missing selected subgroup values as a documented category and detects generic name columns', () => {
   const result = sharedCsvPreflight([
     { time_months: 12, event: 1, risk_36m: .2, site: 'A', ER: 'pos', name: 'Example Patient' },
     { time_months: 48, event: 0, risk_36m: .4, site: 'B', ER: '', name: 'Another Patient' },
@@ -98,8 +98,23 @@ test('shared intake blocks missing selected subgroup categories and detects gene
     profile: 'fairness', riskCol: 'risk_36m', timeUnit: 'months',
     clusterCol: 'site', groupCols: ['ER'],
   });
-  assert.equal(result.status, 'BLOCKED');
-  assert.ok(result.errors.some(message => message.includes('missing values in the selected subgroup column "ER"')));
+  assert.equal(result.status, 'REVIEW');
+  assert.ok(result.warnings.some(message => message.includes('Missing / not reported')));
   assert.ok(result.warnings.some(message => message.includes('name')));
   assert.equal(result.summary.subgroup_missing_rows.ER, 1);
+});
+
+test('missing subgroup normalisation preserves every row under an explicit category', () => {
+  const source = [
+    { site: 'A', ER: 'pos', stage: 'I' },
+    { site: 'B', ER: '', stage: 'II' },
+    { site: 'C', ER: null, stage: 'III' },
+  ];
+  const prepared = retainMissingSubgroups(source, ['ER']);
+  assert.equal(prepared.length, source.length);
+  assert.equal(prepared[0].ER, 'pos');
+  assert.equal(prepared[1].ER, 'Missing / not reported');
+  assert.equal(prepared[2].ER, 'Missing / not reported');
+  assert.equal(source[1].ER, '', 'source rows are not mutated');
+  assert.equal(source[2].ER, null, 'source rows are not mutated');
 });
