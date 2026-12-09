@@ -67,6 +67,7 @@ function renderResults(host, report, conformal, density, featureShift, overallBi
       series: [{
         name: 'Risk bins', color: SERIES[0], kind: 'points',
         pts: overallBins.map(b => [b.mean_predicted, b.observed_km]),
+        whisk: overallBins.map(b => [b.observed_km_lo, b.observed_km_hi]),
         extra: overallBins.map(b => [
           { name: 'Patients', value: fmt.int(b.n) },
           { name: 'Events by horizon', value: fmt.int(b.events) },
@@ -76,8 +77,8 @@ function renderResults(host, report, conformal, density, featureShift, overallBi
       }],
     }),
     table: () => ({
-      head: ['Bin', 'Patients', 'Events', 'Mean predicted', 'Observed KM', 'Prediction minus observed', 'Early censored'],
-      rows: overallBins.map(b => ['Bin ' + b.bin, fmt.int(b.n), fmt.int(b.events), fmt.pct(b.mean_predicted, 1), fmt.pct(b.observed_km, 1), fmt.pts(b.calibration_gap, 1), fmt.int(b.early_censored)]),
+      head: ['Bin', 'Patients', 'Events', 'Mean predicted', 'Observed KM', '95% observed interval', 'Prediction minus observed', 'Early censored'],
+      rows: overallBins.map(b => ['Bin ' + b.bin, fmt.int(b.n), fmt.int(b.events), fmt.pct(b.mean_predicted, 1), fmt.pct(b.observed_km, 1), fmt.pct(b.observed_km_lo, 1) + ' to ' + fmt.pct(b.observed_km_hi, 1), fmt.pts(b.calibration_gap, 1), fmt.int(b.early_censored)]),
     }),
   }) : null;
   const calibration = section('fairness-calibration', 'Calibration across the risk range',
