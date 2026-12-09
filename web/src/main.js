@@ -77,7 +77,7 @@ function buildChrome() {
     NAV_ROUTES.map(k => h('a', { href: `#/${k}`, 'data-route': k, title: ROUTES[k].title, text: ROUTES[k].label })));
   top.append(
     h('div', { class: 'top-in' },
-      h('a', { class: 'brand', href: `#/${DEFAULT}`, 'aria-label': `${NAME}, home` },
+      h('a', { class: 'brand', href: `#/${DEFAULT}` },
         lens(),
         h('span', { class: 'brand-copy' },
           h('span', { class: 'brand-word', text: NAME }),
