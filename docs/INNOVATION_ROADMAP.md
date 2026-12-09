@@ -27,6 +27,9 @@ The design principle is **evidence first, not warning first**. The primary inter
 | Risk-bin calibration | Equal-sized predicted-risk bins with mean predicted risk, Kaplan-Meier observed risk, event count and early-censoring count | Bin counts sum to the full subgroup size |
 | Row-level conformal export | Evaluation rows receive a prediction set and a source-row index that maps to the input CSV | CSV rows and reported marginal coverage match the JSON result |
 | Centre-level uncertainty display | Whole-centre resampling and a neutral interval-status description | No interval is displayed when the pre-set centre requirement is not met |
+| Calibration uncertainty | Greenwood-based observed-risk intervals accompany each overall risk-bin point and exact table row | Every bin has a finite interval containing its Kaplan–Meier estimate |
+| Feature-level distribution shift | Age standardized mean difference plus categorical total variation and Jensen–Shannon distances, including unseen categories | Identical synthetic cohorts return zero categorical distances; shifted/unseen categories are identified in tests |
+| Reproducibility manifest | Configuration, UTC timestamp, source size and row count, and SHA-256 input fingerprint in the JSON audit export | E2E verifies a 64-character fingerprint and absence of source patient rows |
 | Expandable methodology | The interface foregrounds results and places detailed assumptions in a method panel | All scientific assumptions remain accessible in the page and documentation |
 
 The model-contribution panel is a decomposition of the fitted equation. It is not a causal attribution, an estimate of treatment effect or a recommendation to change a clinical feature.
