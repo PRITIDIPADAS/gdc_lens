@@ -82,6 +82,7 @@ export function recordPortfolioResult(entry) {
     summary: entry.summary || {},
     metrics: entry.metrics || {},
     aggregate_tables: entry.aggregate_tables || {},
+    evaluation_summary: entry.evaluation_summary || null,
     notes: entry.notes || [],
     evidence_type: entry.evidence_type || 'locally generated analysis',
     run_manifest: entry.run_manifest || null,
@@ -110,6 +111,9 @@ export function clearPortfolioResults() {
 
 export function buildPortfolioReport({ appVersion = RUN_MANIFEST_BUILD.appVersion || '1.1.0', gitCommit = RUN_MANIFEST_BUILD.gitCommit || null } = {}) {
   const results = getPortfolioResults();
+  const evaluationAtlas = results
+    .filter(item => item.evaluation_summary?.schema === 'gdclens.evaluation_summary.v1')
+    .map(item => ({ id:item.id,route:item.route,title:item.title,recorded_at:item.recorded_at,evaluation_summary:item.evaluation_summary }));
   return {
     schema: 'gdclens.portfolio_report.v1',
     product: 'GDC Lens',
@@ -117,7 +121,12 @@ export function buildPortfolioReport({ appVersion = RUN_MANIFEST_BUILD.appVersio
     software: { app_version: appVersion, git_commit: gitCommit },
     run_manifest_schema: 'gdclens.run_manifest.v1',
     manifest_coverage: { sections_with_manifest: results.filter(item => item.run_manifest?.schema === 'gdclens.run_manifest.v1').length, total_sections: results.length },
-    included_sections: results.map(item => ({ id: item.id, route: item.route, title: item.title, recorded_at: item.recorded_at, has_run_manifest: item.run_manifest?.schema === 'gdclens.run_manifest.v1' })),
+    included_sections: results.map(item => ({ id: item.id, route: item.route, title: item.title, recorded_at: item.recorded_at, has_run_manifest: item.run_manifest?.schema === 'gdclens.run_manifest.v1', has_evaluation_summary:item.evaluation_summary?.schema === 'gdclens.evaluation_summary.v1' })),
+    evaluation_atlas: {
+      schema:'gdclens.evaluation_atlas.v1',
+      pooling_policy:'Source-specific summaries are displayed separately. Estimates are not pooled across different models, target populations, endpoints or validation designs.',
+      entries:evaluationAtlas,
+    },
     results,
     evidence_gaps: [
       'Retrospective analyses do not establish prospective clinical performance or clinical utility.',
@@ -136,6 +145,12 @@ export function buildPortfolioReport({ appVersion = RUN_MANIFEST_BUILD.appVersio
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 export function portfolioReportHtml(report) {
+  const atlasRows = (report.evaluation_atlas?.entries || []).map(item => {
+    const e=item.evaluation_summary;
+    const estimates=Object.entries(e.estimates||{}).map(([key,value])=>key.replaceAll('_',' ')+': '+String(value)).join('; ');
+    return '<tr><td>'+esc(item.title)+'</td><td>'+esc(e.kind)+'</td><td>'+esc(e.model_identifier)+'</td><td>'+esc(e.population)+'</td><td>'+esc(e.endpoint)+'</td><td>'+esc(e.horizon_months==null?'not specified':e.horizon_months+' months')+'</td><td>'+esc(e.validation_design)+'</td><td>'+esc(estimates)+'</td></tr>';
+  }).join('');
+  const evaluationAtlas = '<section><h2>Source-separated evaluation atlas</h2><p>'+esc(report.evaluation_atlas?.pooling_policy || 'Evaluation summaries are displayed separately by source.')+'</p><table><thead><tr><th>Source</th><th>Type</th><th>Model</th><th>Population</th><th>Endpoint</th><th>Horizon</th><th>Design</th><th>Aggregate estimates</th></tr></thead><tbody>'+atlasRows+'</tbody></table></section>';
   const sections = report.results.map(item => {
     const fields = Object.entries(item.summary || {}).concat(Object.entries(item.metrics || {}))
       .map(([key,value]) => '<tr><th>' + esc(key.replaceAll('_',' ')) + '</th><td>' + esc(value) + '</td></tr>').join('');
@@ -150,7 +165,7 @@ export function portfolioReportHtml(report) {
       : '<p>No standard run manifest was captured for this section.</p>';
     return '<section><h2>' + esc(item.title) + '</h2><p>' + esc(item.route) + ' · ' + esc(item.recorded_at) + '</p><table>' + fields + '</table>' + aggregateTables + '<ul>' + notes + '</ul>' + manifest + '</section>';
   }).join('');
-  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GDC Lens portfolio report</title><style>body{font:15px/1.55 system-ui;max-width:960px;margin:40px auto;padding:0 24px;color:#202922}h1,h2{line-height:1.2}section{break-inside:avoid;margin:28px 0}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px;border-bottom:1px solid #d7dcd2}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><h1>GDC Lens cross-page research report</h1><p>Generated ' + esc(report.generated_at) + '</p><p>App version ' + esc(report.software.app_version) + ' · Git commit ' + esc(report.software.git_commit || 'not supplied') + '</p>' + sections + '<h2>Evidence gaps and external gates</h2><ul>' + report.evidence_gaps.map(item => '<li>' + esc(item) + '</li>').join('') + '</ul><p>Patient-level rows and direct identifiers are excluded. Report entries are aggregate summaries from this browser session only.</p></html>';
+  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GDC Lens portfolio report</title><style>body{font:15px/1.55 system-ui;max-width:960px;margin:40px auto;padding:0 24px;color:#202922}h1,h2{line-height:1.2}section{break-inside:avoid;margin:28px 0}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px;border-bottom:1px solid #d7dcd2;vertical-align:top}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><h1>GDC Lens cross-page research report</h1><p>Generated ' + esc(report.generated_at) + '</p><p>App version ' + esc(report.software.app_version) + ' · Git commit ' + esc(report.software.git_commit || 'not supplied') + '</p>' + evaluationAtlas + sections + '<h2>Evidence gaps and external gates</h2><ul>' + report.evidence_gaps.map(item => '<li>' + esc(item) + '</li>').join('') + '</ul><p>Patient-level rows and direct identifiers are excluded. Report entries are aggregate summaries from this browser session only.</p></html>';
 }
 
 export function portfolioReportCsv(report) {
@@ -164,6 +179,17 @@ export function portfolioReportCsv(report) {
       table.rows.forEach((row,index)=>row.forEach((value,columnIndex)=>{
         rows.push([item.title,item.route,item.recorded_at,'table_'+tableName+'_row_'+(index+1)+'_'+table.columns[columnIndex],value]);
       }));
+    }
+    const evaluation = item.evaluation_summary;
+    if (evaluation?.schema === 'gdclens.evaluation_summary.v1') {
+      const fields = {
+        evaluation_kind:evaluation.kind, model_identifier:evaluation.model_identifier,
+        target_population:evaluation.population, endpoint:evaluation.endpoint,
+        horizon_months:evaluation.horizon_months, validation_design:evaluation.validation_design,
+        censoring_method:evaluation.censoring_method,
+      };
+      for (const [field,value] of Object.entries(fields)) if (value != null) rows.push([item.title,item.route,item.recorded_at,'evaluation_'+field,value]);
+      for (const [metric,value] of Object.entries(evaluation.estimates || {})) if (value != null && typeof value !== 'object') rows.push([item.title,item.route,item.recorded_at,'evaluation_metric_'+metric,value]);
     }
     const manifest = item.run_manifest;
     if (manifest) {
