@@ -157,7 +157,7 @@ export function sharedCsvPreflight(rows, options = {}) {
   if (invalidT) warnings.push(invalidT + ' rows have unrecognized pT categories.');
   if (invalidN) warnings.push(invalidN + ' rows have unrecognized pN categories.');
   for (const [group, count] of Object.entries(missingGroupRows)) {
-    if (count) errors.push(count + ' rows have missing values in the selected subgroup column "' + group + '". Resolve missing subgroup values or remove this dimension before the audit.');
+    if (count) warnings.push(count + ' rows have missing values in the selected subgroup column "' + group + '". They will be retained as an explicit "Missing / not reported" category, not silently dropped.');
   }
 
   const directIdentifiers = headers.filter(header => {
