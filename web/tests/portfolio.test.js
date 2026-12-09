@@ -40,3 +40,30 @@ test('portfolio JSON, HTML and CSV exclude individual rows and state external ev
   assert.ok(portfolioReportHtml(report).includes('GDC Lens cross-page research report'));
   assert.ok(portfolioReportCsv(report).includes('pooled_uno_c'));
 });
+
+test('portfolio retains aggregate counters and privacy attestations but rejects row-level objects', () => {
+  clearPortfolioResults();
+  recordPortfolioResult({
+    id: 'fairness', route: 'fairness', title: 'Subgroup audit',
+    summary: {
+      rows_read: 900,
+      patients_analysed: 880,
+      patient_id: 'NEVER-STORE',
+      patient_rows: [{ patient_id: 'NEVER-STORE-ROW', risk: .42 }],
+      source_file: 'private.csv',
+    },
+    metrics: { uno_c: .69 },
+    notes: ['Aggregate-only run.'],
+  });
+  const report = buildPortfolioReport();
+  const serialised = JSON.stringify(report);
+  const entry = report.results[0];
+  assert.equal(entry.summary.rows_read, 900);
+  assert.equal(entry.summary.patients_analysed, 880);
+  assert.equal(entry.summary.patient_id, undefined);
+  assert.equal(entry.summary.patient_rows, undefined);
+  assert.equal(entry.summary.source_file, undefined);
+  assert.ok(!serialised.includes('NEVER-STORE'));
+  assert.deepEqual(entry.notes, ['Aggregate-only run.']);
+  assert.equal(report.privacy.patient_level_rows_exported, false);
+});
