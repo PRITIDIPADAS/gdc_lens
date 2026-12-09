@@ -31,7 +31,7 @@ test('IPCW subgroup audit reports time-dependent discrimination and calibration'
   assert.ok(supported.length>=2);
   assert.ok(Number.isFinite(supported[0].metrics.td_auc));
   assert.ok(Number.isFinite(supported[0].metrics.observed_expected_ratio));
-  assert.ok(['COMPLETED','ABSTAIN_BOOTSTRAP_UNSTABLE'].includes(supported[0].cluster_bootstrap.status));
+  assert.ok(['COMPLETED','BOOTSTRAP_UNSTABLE'].includes(supported[0].cluster_bootstrap.status));
 });
 
 test('cluster intervals abstain with only six centres',()=>{
