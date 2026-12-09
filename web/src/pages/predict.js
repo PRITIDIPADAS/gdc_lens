@@ -49,14 +49,14 @@ function buildPassport(model, grid, res, p) {
   const lpRef = model.lp(model.reference);
   const hr = Math.exp(model.lp(p) - lpRef);
   const info = {
-    support: { name: 'Similar patients', val: [h('b', { text: fmt.int(grid.support[i]) }), ' training patients share these categories and an age within 5 years. ', h('span', { class: 'muted', text: `${th.support[0]} or more passes; fewer than ${th.support[1]} fails.` })] },
-    stability: { name: 'Stability across sites', val: [h('b', { text: fmt.num(grid.stability[i], 2) }), ' standard deviation of the log hazard ratio when each site is left out in turn. ', h('span', { class: 'muted', text: `${th.stability[0]} or less passes; above ${th.stability[1]} fails.` })] },
-    precision: { name: 'Precision', val: [h('b', { text: `${fmt.pct(grid.lo36[i])} to ${fmt.pct(grid.hi36[i])}` }), ` is the 95% range of the 3-year risk across bootstrap refits (width ${fmt.num(100 * (grid.hi36[i] - grid.lo36[i]), 0)} points). `, h('span', { class: 'muted', text: `${100 * th.precision[0]} points or less passes; above ${100 * th.precision[1]} fails.` })] },
+    support: { name: 'Similar patients', val: [h('b', { text: fmt.int(grid.support[i]) }), ' training patients share these categories and an age within 5 years. ', h('span', { class: 'muted', text: `Reference range: at least ${th.support[0]} similar patients; lower boundary: fewer than ${th.support[1]}.` })] },
+    stability: { name: 'Stability across sites', val: [h('b', { text: fmt.num(grid.stability[i], 2) }), ' standard deviation of the log hazard ratio when each site is left out in turn. ', h('span', { class: 'muted', text: `Reference range: ${th.stability[0]} or lower; upper boundary: above ${th.stability[1]}.` })] },
+    precision: { name: 'Precision', val: [h('b', { text: `${fmt.pct(grid.lo36[i])} to ${fmt.pct(grid.hi36[i])}` }), ` is the 95% range of the 3-year risk across bootstrap refits (width ${fmt.num(100 * (grid.hi36[i] - grid.lo36[i]), 0)} points). `, h('span', { class: 'muted', text: `Reference range: width up to ${100 * th.precision[0]} points; upper boundary: ${100 * th.precision[1]} points.` })] },
     local: { name: 'Held-out check', val: grid.local_n[i] >= 20
       ? ['Among ', h('b', { text: fmt.int(grid.local_n[i]) }), ' similar patients at sites the model had not seen, it predicted ', h('b', { text: fmt.pct(grid.local_pred[i], 1) }), ' and ', h('b', { text: fmt.pct(grid.local_obs[i], 1) }), ' died within 3 years.']
-      : ['Only ', h('b', { text: fmt.int(grid.local_n[i]) }), ' similar patients exist at held-out sites, too few to check the calibration.'] },
+      : ['The held-out-site comparison includes ', h('b', { text: fmt.int(grid.local_n[i]) }), ' similar patients; the local calibration estimate is not calculated for this group.'] },
     rules: { name: 'Clinical rules', val: grid.rules_pass[i] ? ['Risk rises with pT and pN, never falls over time or with age after 45, and stays within a 50-fold hazard ratio of a reference profile (', h('b', { text: `${fmt.num(hr, hr < 10 ? 1 : 0)}-fold` }), ' here).']
-      : ['The hazard ratio against the reference profile is ', h('b', { text: `${fmt.num(hr, 0)}-fold` }), ', outside the 1/50 to 50 range checked by the audit.'] },
+      : ['The hazard ratio against the reference profile is ', h('b', { text: `${fmt.num(hr, 0)}-fold` }), ', outside the pre-specified 1/50 to 50 reference range.'] },
   };
   return { L, verdict, info, i };
 }
@@ -188,7 +188,7 @@ export async function render(root, ctx) {
           return h('div', { class: 'compare-row' }, h('span', { text: r === 'HER2' ? 'HER2' : r }), dumbbell({ v: a }, { v: b }, maxv),
             h('span', { class: 'small ink2' }, h('span', { style: { color: 'var(--s2)', fontWeight: 700 }, 'aria-hidden': 'true', text: '● ' }), `${r === 'HER2' ? 'negative' : 'positive'}: ${fmt.pct(r === 'HER2' ? b : a, 1)} `, h('span', { style: { color: 'var(--s1)', fontWeight: 700 }, 'aria-hidden': 'true', text: '● ' }), `${r === 'HER2' ? 'positive' : 'negative'}: ${fmt.pct(r === 'HER2' ? a : b, 1)}`));
         })),
-        h('p', { class: 'small muted', text: 'Three-year risk if the missing result came back each way. A wide gap is the strongest reason to obtain the test.' })));
+        h('p', { class: 'small muted', text: 'Three-year model estimate under each possible result. The gap shows how strongly this input changes the fitted score.' })));
     }
 
     // curve
