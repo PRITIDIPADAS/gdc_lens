@@ -1,7 +1,9 @@
 import { h, fmt, download } from '../lib/dom.js';
-import { section, note, table } from '../lib/ui.js';
+import { section, note, table, preflightPanel } from '../lib/ui.js';
 import { figure, xy, SERIES } from '../lib/charts.js';
 import { parseCsv, auditSurvivalSubgroups, calibrationBins, splitConformal, calibrationUpdateLab, profileDensitySupport, compareFeatureDistributions } from '../lib/external-audit.js';
+import { sharedCsvPreflight } from '../lib/intake.js';
+import { recordPortfolioResult } from '../lib/portfolio.js';
 
 const esc = v => '"' + String(v ?? '').replaceAll('"','""') + '"';
 const textField = (label,id,value) => h('label',{class:'field',for:id},h('span',{text:label}),h('input',{id,value,autocomplete:'off'}));
@@ -237,7 +239,7 @@ function renderResults(host, report, conformal, density, featureShift, overallBi
 }
 
 export async function render(root){
-  let rows=null,reference=null,inputMeta=null,referenceMeta=null;
+  let rows=null,reference=null,inputMeta=null,referenceMeta=null,preflight=null;
   const wrap=h('div',{class:'wrap'},
     h('div',{class:'page-head'},h('h1',{text:'Map performance across patient groups.'}),
       h('p',{class:'lede',text:'Evaluate an external survival model using subgroup performance, risk-bin calibration, centre-level uncertainty, conformal prediction sets and training-distribution analysis. Files are processed locally in this browser.'})),
@@ -246,7 +248,8 @@ export async function render(root){
       h('div',{class:'panel stack'},
         h('label',{class:'field'},h('span',{text:'Prediction CSV'}),h('input',{id:'fairness-file',type:'file',accept:'.csv,text/csv',onchange:async e=>{try{const f=e.target.files[0];if(f){const raw=await f.text();rows=parseCsv(raw);inputMeta={bytes:f.size,sha256:await sha256Text(raw),source:'user-uploaded CSV'};load.textContent='Loaded '+fmt.int(rows.length)+' rows.';defaults();}}catch(err){rows=null;load.textContent=String(err.message||err);}}})),
         h('button',{class:'btn quiet',type:'button',text:'Load 900-row synthetic demonstration',onclick:async()=>{const raw=makeDemo();rows=parseCsv(raw);inputMeta={bytes:new TextEncoder().encode(raw).length,source:'built-in synthetic demonstration'};inputMeta.sha256=await sha256Text(raw);load.textContent='Synthetic demonstration loaded · '+fmt.int(rows.length)+' records.';defaults();}}),
-        h('p',{id:'fairness-load',class:'small ink2',role:'status',text:'No file loaded.'}))),
+        h('p',{id:'fairness-load',class:'small ink2',role:'status',text:'No file loaded.'}),
+        h('div',{id:'fairness-preflight'}))),
     section('fairness-config','Audit configuration','Choose any number of subgroup columns. The audit analyses each selected attribute, every pairwise intersection, and the joint intersection across all selected attributes.',
       h('div',{class:'panel grid2'},
         textField('Prediction risk column','f-risk','risk_36m'),textField('Follow-up time column','f-time','time_months'),
@@ -258,7 +261,14 @@ export async function render(root){
       h('p',{class:'small ink2',text:'Larger intersection sets create more subgroup comparisons and take longer to calculate. Choose attributes that have a clear research rationale.'}),
       h('label',{class:'check-row'},h('input',{id:'f-held',type:'checkbox'}),h('span',{text:'Predictions were generated with this centre held out from model training and tuning.'})),
       h('button',{class:'btn primary',type:'button',text:'Run external-model evaluation',onclick:()=>{
-        try{if(!rows)throw new Error('Load a prediction CSV first.');const cfg={riskCol:document.getElementById('f-risk').value.trim(),timeCol:document.getElementById('f-time').value.trim(),eventCol:document.getElementById('f-event').value.trim(),groupCols:document.getElementById('f-groups').value.split(',').map(x=>x.trim()).filter(Boolean),clusterCol:document.getElementById('f-cluster').value.trim(),horizon:Number(document.getElementById('f-horizon').value),minN:Number(document.getElementById('f-min-n').value),minEvents:Number(document.getElementById('f-min-e').value),minNonevents:Number(document.getElementById('f-min-c').value),dcaThreshold:Number(document.getElementById('f-dca').value),heldOut:document.getElementById('f-held').checked,bootstrapReplicates:Number(document.getElementById('f-bootstrap').value),minClusters:8,calibrationBins:Number(document.getElementById('f-bins').value)};if(!Number.isFinite(cfg.horizon)||cfg.horizon<=0)throw new Error('Horizon must be positive.');if(!Number.isInteger(cfg.bootstrapReplicates)||cfg.bootstrapReplicates<50)throw new Error('Use at least 50 centre bootstrap replicates for percentile intervals.');if(!Number.isInteger(cfg.calibrationBins)||cfg.calibrationBins<2||cfg.calibrationBins>rows.length)throw new Error('Calibration bins must be a whole number from 2 through the number of input records.');const report=auditSurvivalSubgroups(rows,cfg);const overallBins=calibrationBins(rows,cfg,cfg.calibrationBins);let conformal=null;if(rows.some(r=>r.split))conformal=splitConformal(rows,cfg);const calibrationLab=calibrationUpdateLab(rows,cfg);let density=null,featureShift=null;if(reference){try{const d=profileDensitySupport(reference,rows);density={n_reference:reference.length,low:d.filter(x=>x.density_status==='LOW_TRAINING_DENSITY').length,unseen:d.filter(x=>x.density_status==='UNSEEN_CATEGORY').length};featureShift=compareFeatureDistributions(reference,rows);}catch(e){density={error:String(e.message||e),n_reference:reference.length,low:0,unseen:0};}}const manifest={product:'GDC Lens',schema_version:'2.1',engine:'browser-local external survival audit',generated_at:new Date().toISOString(),input:{source:inputMeta?.source||'unknown',bytes:inputMeta?.bytes??null,row_count:rows.length,sha256:inputMeta?.sha256??null,training_reference:referenceMeta?{...referenceMeta,row_count:reference.length}:null},configuration:{...cfg,groups:cfg.groupCols,selected_horizon_months:cfg.horizon}};renderResults(results,report,conformal,density,featureShift,overallBins,manifest,calibrationLab);status.textContent='Evaluation complete. Reports, calibration figures and reproducibility exports are ready.';}catch(e){status.textContent=String(e.message||e);}}}),
+        try{if(!rows)throw new Error('Load a prediction CSV first.');const cfg={riskCol:document.getElementById('f-risk').value.trim(),timeCol:document.getElementById('f-time').value.trim(),eventCol:document.getElementById('f-event').value.trim(),groupCols:document.getElementById('f-groups').value.split(',').map(x=>x.trim()).filter(Boolean),clusterCol:document.getElementById('f-cluster').value.trim(),horizon:Number(document.getElementById('f-horizon').value),minN:Number(document.getElementById('f-min-n').value),minEvents:Number(document.getElementById('f-min-e').value),minNonevents:Number(document.getElementById('f-min-c').value),dcaThreshold:Number(document.getElementById('f-dca').value),heldOut:document.getElementById('f-held').checked,bootstrapReplicates:Number(document.getElementById('f-bootstrap').value),minClusters:8,calibrationBins:Number(document.getElementById('f-bins').value)};if(!Number.isFinite(cfg.horizon)||cfg.horizon<=0)throw new Error('Horizon must be positive.');if(!Number.isInteger(cfg.bootstrapReplicates)||cfg.bootstrapReplicates<50)throw new Error('Use at least 50 centre bootstrap replicates for percentile intervals.');if(!Number.isInteger(cfg.calibrationBins)||cfg.calibrationBins<2||cfg.calibrationBins>rows.length)throw new Error('Calibration bins must be a whole number from 2 through the number of input records.');const intake=refreshPreflight();if(intake?.status==='BLOCKED')throw new Error('Resolve the blocked shared CSV preflight before running this audit.');const report=auditSurvivalSubgroups(rows,cfg);const overallBins=calibrationBins(rows,cfg,cfg.calibrationBins);let conformal=null;if(rows.some(r=>r.split))conformal=splitConformal(rows,cfg);const calibrationLab=calibrationUpdateLab(rows,cfg);let density=null,featureShift=null;if(reference){try{const d=profileDensitySupport(reference,rows);density={n_reference:reference.length,low:d.filter(x=>x.density_status==='LOW_TRAINING_DENSITY').length,unseen:d.filter(x=>x.density_status==='UNSEEN_CATEGORY').length};featureShift=compareFeatureDistributions(reference,rows);}catch(e){density={error:String(e.message||e),n_reference:reference.length,low:0,unseen:0};}}const manifest={product:'GDC Lens',schema_version:'2.1',engine:'browser-local external survival audit',generated_at:new Date().toISOString(),input:{source:inputMeta?.source||'unknown',bytes:inputMeta?.bytes??null,row_count:rows.length,sha256:inputMeta?.sha256??null,training_reference:referenceMeta?{...referenceMeta,row_count:reference.length}:null},configuration:{...cfg,groups:cfg.groupCols,selected_horizon_months:cfg.horizon}};renderResults(results,report,conformal,density,featureShift,overallBins,manifest,calibrationLab);status.textContent='Evaluation complete. Reports, calibration figures and reproducibility exports are ready.';
+        recordPortfolioResult({
+          id:'fairness',route:'fairness',title:'External model subgroup audit',
+          summary:{rows_analysed:rows.length,subgroup_results:report.groups?.length ?? null,horizon_months:cfg.horizon,calibration_bins:overallBins.length,bootstrap_replicates:cfg.bootstrapReplicates,held_out_declared:cfg.heldOut},
+          metrics:{conformal_available:Boolean(conformal),low_training_density_profiles:density?.low ?? null,unseen_training_categories:density?.unseen ?? null},
+          evidence_type:'browser-local external model audit',
+          notes:['The held-out-centre flag is operator-declared and is not independently verified.','Only aggregate run details are retained; patient-level and subgroup-row records are excluded.'],
+        });}catch(e){status.textContent=String(e.message||e);}}}),
       h('p',{id:'fairness-status',class:'small ink2',role:'status',text:'No audit run yet.'})),
     section('fairness-reference','Optional training reference','CSV columns: age, T, N, ER, PR, HER2. Only use actual model-training reference data.',
       h('div',{class:'panel stack'},
@@ -271,7 +281,18 @@ export async function render(root){
       h('p',{class:'small ink2',text:'Split conformal estimates marginal coverage for a binary event-by-horizon target on known-status observations. It is not event-time or subgroup-conditional coverage.'}),
       h('p',{class:'small ink2',text:'Training-density scores are relative to the supplied training reference. The held-out-centre declaration is supplied by the operator and cannot be independently verified.'}))),
   );
-  const load=wrap.querySelector('#fairness-load'),status=wrap.querySelector('#fairness-status'),results=wrap.querySelector('#fairness-output');
-  function defaults(){const keys=Object.keys(rows[0]||{}),choose=(a,d)=>a.find(x=>keys.includes(x))||d;wrap.querySelector('#f-risk').value=choose(['risk_36m','risk','predicted_risk'],'risk_36m');wrap.querySelector('#f-time').value=choose(['time_months','time'],'time_months');wrap.querySelector('#f-event').value=choose(['event','outcome'],'event');const suggested=['ER','age_band','stage','HER2','PR'].filter(x=>keys.includes(x)).slice(0,2);wrap.querySelector('#f-groups').value=suggested.join(', ')||keys.filter(x=>![choose(['risk_36m','risk','predicted_risk'],'risk_36m'),choose(['time_months','time'],'time_months'),choose(['event','outcome'],'event')].includes(x)).slice(0,1).join(', ');wrap.querySelector('#f-cluster').value=choose(['site','centre','center','hospital'],'site');}
+  const load=wrap.querySelector('#fairness-load'),status=wrap.querySelector('#fairness-status'),results=wrap.querySelector('#fairness-output'),preflightHost=wrap.querySelector('#fairness-preflight');
+  function refreshPreflight(){
+    if(!rows){preflight=null;preflightHost.replaceChildren();return null;}
+    const groupCols=wrap.querySelector('#f-groups').value.split(',').map(x=>x.trim()).filter(Boolean);
+    preflight=sharedCsvPreflight(rows,{
+      profile:'fairness',riskCol:wrap.querySelector('#f-risk').value.trim(),
+      timeCol:wrap.querySelector('#f-time').value.trim(),eventCol:wrap.querySelector('#f-event').value.trim(),
+      clusterCol:wrap.querySelector('#f-cluster').value.trim(),groupCols,timeUnit:'months',horizon:Number(wrap.querySelector('#f-horizon').value),
+    });
+    preflightHost.replaceChildren(preflightPanel(preflight,'fairness-shared-preflight'));
+    return preflight;
+  }
+  function defaults(){const keys=Object.keys(rows[0]||{}),choose=(a,d)=>a.find(x=>keys.includes(x))||d;wrap.querySelector('#f-risk').value=choose(['risk_36m','risk','predicted_risk'],'risk_36m');wrap.querySelector('#f-time').value=choose(['time_months','time'],'time_months');wrap.querySelector('#f-event').value=choose(['event','outcome'],'event');const suggested=['ER','age_band','stage','HER2','PR'].filter(x=>keys.includes(x)).slice(0,2);wrap.querySelector('#f-groups').value=suggested.join(', ')||keys.filter(x=>![choose(['risk_36m','risk','predicted_risk'],'risk_36m'),choose(['time_months','time'],'time_months'),choose(['event','outcome'],'event')].includes(x)).slice(0,1).join(', ');wrap.querySelector('#f-cluster').value=choose(['site','centre','center','hospital'],'site');refreshPreflight();}
   root.append(wrap);
 }
