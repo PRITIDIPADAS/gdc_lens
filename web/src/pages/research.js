@@ -8,7 +8,7 @@ import {
 import { parseCsv } from '../lib/external-audit.js';
 import { getPortfolioResults, buildPortfolioReport, portfolioReportHtml, portfolioReportCsv, recordPortfolioResult, clearPortfolioResults, removePortfolioResult } from '../lib/portfolio.js';
 import { sharedCsvPreflight } from '../lib/intake.js';
-import { createRunManifest } from '../lib/manifest.js';
+import { createRunManifest, RUN_MANIFEST_BUILD } from '../lib/manifest.js';
 
 const number = (id, fallback) => {
   const el=document.getElementById(id), value=Number(el?.value);
@@ -72,7 +72,7 @@ export async function render(root) {
     portfolioSummary.append(note(entries.length+' section(s) saved in this browser tab. Patient-level rows, profile inputs and direct-identifier values are excluded.'));
     portfolioSummary.append(table(['Section','Source page','Recorded'],entries.map(item=>[item.title,item.route,new Date(item.recorded_at).toLocaleString()]),{caption:'Saved cross-page report sections',left:[0]}));
   }
-  function currentPortfolioReport(){return buildPortfolioReport({appVersion:'1.1.0',gitCommit:import.meta.env?.VITE_GIT_COMMIT||null});}
+  function currentPortfolioReport(){return buildPortfolioReport({appVersion:RUN_MANIFEST_BUILD.appVersion,gitCommit:RUN_MANIFEST_BUILD.gitCommit});}
   const portfolioPanel=h('div',{class:'panel stack'},
     h('h2',{text:'Cross-page research report'}),
     h('p',{class:'small ink2',text:'Combine completed aggregate evidence from the Overview, Evidence, Hospital, Fairness and Research Lab pages. The report lives in this browser tab session; it does not retain uploaded source files or patient-level rows. Predictor profiles are intentionally not persisted.'}),
@@ -187,8 +187,8 @@ export async function render(root) {
       configuration:{...options(),input_mapping:preflight?.mapping||null,shared_preflight_status:sharedPreflight?.status||null},
     });
     provenance={
-      schema:'gdclens.provenance.v3',run_manifest:runManifest,generated_at:new Date().toISOString(),app_version:'1.1.0',
-      git_commit:import.meta.env?.VITE_GIT_COMMIT||null,
+      schema:'gdclens.provenance.v3',run_manifest:runManifest,generated_at:new Date().toISOString(),app_version:RUN_MANIFEST_BUILD.appVersion,
+      git_commit:RUN_MANIFEST_BUILD.gitCommit,
       model:{
         audited_model_identifier:selected('r-model-id'),
         audited_model_artifact_sha256:null,
@@ -199,7 +199,7 @@ export async function render(root) {
       configuration:{...options(),shared_preflight_schema:sharedPreflight?.schema||null,shared_preflight_status:sharedPreflight?.status||null,input_mapping:preflight?.mapping||null,cause_column:selected('r-cause')||preflight?.mapping?.cause||null,propensity_column:selected('r-propensity')||preflight?.mapping?.propensity||null,lower_bound_columns:selected('r-lpb').split(',').map(x=>x.trim()).filter(Boolean),subgroup_columns:selected('r-groups').split(',').map(x=>x.trim()).filter(Boolean),decision_threshold:number('r-threshold',.1),fairness_bootstrap_replicates:number('r-fair-bootstrap',100),transport_n:number('r-stress-n',600),transport_replicates:number('r-stress-reps',30)},
       metric_definitions:{competing_risks:'Aalen-Johansen cumulative incidence',cause_specific_cox:'Breslow-tie Cox proportional hazards per event cause; competing causes censored at occurrence',survival_conformal:'Focused empirical selector for supplied lower bounds under general right-censoring assumptions',fairness:'IPCW threshold performance and calibration diagnostics with centre- or row-resampling',stress:'Deterministic synthetic known-truth Monte Carlo; quantiles are not population confidence intervals'},
       random_seeds:{transport:number('r-stress-seed',20261210),fairness:number('r-stress-seed',20261210)},
-      software:{engine:'GDC Lens browser Research Lab',version:'1.1.0',git_commit:import.meta.env?.VITE_GIT_COMMIT||null,browser:navigator.userAgent,language:navigator.language||null,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||null,hash_algorithm:'SHA-256'},
+      software:{engine:'GDC Lens browser Research Lab',version:RUN_MANIFEST_BUILD.appVersion,git_commit:RUN_MANIFEST_BUILD.gitCommit,dependency_versions:RUN_MANIFEST_BUILD.dependencyVersions,browser:navigator.userAgent,language:navigator.language||null,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||null,hash_algorithm:'SHA-256'},
       privacy:{raw_rows_included:false,direct_identifiers_included:false,hash_is_anonymisation:false},
     };
     return provenance;
