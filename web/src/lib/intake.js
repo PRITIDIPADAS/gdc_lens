@@ -56,7 +56,9 @@ export function sharedCsvPreflight(rows, options = {}) {
   const risk = options.profile === 'fairness'
     ? resolve(headers, options.riskCol, ALIASES.risk, 'predicted risk', errors, warnings)
     : resolve(headers, options.riskCol, ALIASES.risk, 'predicted risk', errors, warnings);
-  const site = resolve(headers, options.clusterCol, ALIASES.site, 'centre / cluster', errors, warnings);
+  const site = options.clusterCol && !headers.includes(options.clusterCol)
+    ? (warnings.push('The optional cluster column "' + options.clusterCol + '" is unavailable; interval resampling may fall back to rows.'), null)
+    : resolve(headers, options.clusterCol, ALIASES.site, 'centre / cluster', errors, warnings);
   const patientId = resolve(headers, null, ALIASES.patient_id, 'patient identifier', [], warnings);
   const age = resolve(headers, null, ALIASES.age, 'age', [], warnings);
   const T = resolve(headers, null, ALIASES.T, 'pT category', [], warnings);
@@ -82,7 +84,7 @@ export function sharedCsvPreflight(rows, options = {}) {
   const horizon = Number(options.horizon ?? 36);
   if (!(horizon > 0 && Number.isFinite(horizon))) errors.push('The analysis horizon must be a positive number.');
 
-  let missingTime = 0, invalidTime = 0, nonpositiveTime = 0, invalidEvent = 0;
+  let missingTime = 0, invalidTime = 0, nonpositiveTime = 0, invalidEvent = 0, usableTimeEvent = 0;
   let missingRisk = 0, invalidRisk = 0, outOfRangeRisk = 0;
   let missingPropensity = 0, invalidPropensity = 0, outOfRangePropensity = 0;
   let invalidAge = 0, invalidT = 0, invalidN = 0;
@@ -110,13 +112,14 @@ export function sharedCsvPreflight(rows, options = {}) {
       const months = timeUnit === 'days' ? valueTime / 30.4375 : timeUnit === 'years' ? valueTime * 12 : valueTime;
       validTimes.push(months);
       const status = event ? eventValue(row[event]) : null;
-      if (status === 1 && months <= horizon) { eventsByHorizon++; knownHorizon++; }
-      else if (status === 0 && months > horizon) knownHorizon++;
+      if (status === 1 && months <= horizon) eventsByHorizon++;
+      if (months > horizon || (status === 1 && months <= horizon)) knownHorizon++;
       else if (status === 0 && months <= horizon) earlyCensored++;
     }
 
     const status = event ? eventValue(row[event]) : null;
     if (status == null) invalidEvent++;
+    if (Number.isFinite(valueTime) && valueTime >= 0 && status != null) usableTimeEvent++;
     if (risk) {
       if (!finite(row[risk])) missingRisk++;
       else if (!Number.isFinite(Number(row[risk]))) invalidRisk++;
@@ -148,14 +151,14 @@ export function sharedCsvPreflight(rows, options = {}) {
   if (invalidT) warnings.push(invalidT + ' rows have unrecognized pT categories.');
   if (invalidN) warnings.push(invalidN + ' rows have unrecognized pN categories.');
 
-  const directIdentifiers = headers.filter(header => /(^|_)(name|email|phone|address|dob|birthdate|mrn|medicalrecordnumber|nationalid|passport)(_|$)/i.test(token(header)));
+  const directIdentifiers = headers.filter(header => /(patientname|fullname|email|phone|address|dob|birthdate|mrn|medicalrecordnumber|nationalid|passport)/i.test(token(header)));
   if (directIdentifiers.length) warnings.push('Possible direct-identifier columns are present (' + directIdentifiers.join(', ') + '). Remove them before using a governed research dataset; this app does not transmit the file.');
 
   const dictionary = Object.entries(mapping).filter(([,column]) => column).map(([field,column]) => ({
     field, column, missing: sourceRows.filter(row => row[column] == null || String(row[column]).trim() === '').length,
   }));
   const rowCount = sourceRows.length;
-  const usable = Math.max(0, rowCount - missingTime - invalidTime - invalidEvent);
+  const usable = usableTimeEvent;
   const median = values => {
     if (!values.length) return null;
     const ordered = values.slice().sort((a,b)=>a-b), mid = Math.floor(ordered.length / 2);
