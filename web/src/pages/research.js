@@ -7,7 +7,7 @@ import {
 } from '../lib/research.js';
 import { parseCsv } from '../lib/external-audit.js';
 import { getPortfolioResults, buildPortfolioReport, portfolioReportHtml, portfolioReportCsv, recordPortfolioResult, clearPortfolioResults, removePortfolioResult } from '../lib/portfolio.js';
-import { sharedCsvPreflight } from '../lib/intake.js';
+import { sharedCsvPreflight, retainMissingSubgroups } from '../lib/intake.js';
 import { createRunManifest, RUN_MANIFEST_BUILD } from '../lib/manifest.js';
 
 const number = (id, fallback) => {
@@ -288,12 +288,7 @@ export async function render(root) {
       const records=requireReady(),groups=selected('r-groups').split(',').map(x=>x.trim()).filter(Boolean);
       const riskColumn=selected('r-risk')||preflight.mapping.risk;
       if(!riskColumn)throw new Error('Select a predicted-risk column for threshold fairness.');
-      const missingGroupLabel='Missing / not reported';
-      const fairnessRecords=records.map(row=>{
-        const copy={...row};
-        for(const column of groups) if(!String(copy[column]??'').trim()) copy[column]=missingGroupLabel;
-        return copy;
-      });
+      const fairnessRecords=retainMissingSubgroups(records,groups);
       fairness=ipcwThresholdAudit(fairnessRecords,{riskCol:riskColumn,timeCol:'__time',eventCol:'__event',groupCols:groups,clusterCol:selected('r-site')||preflight.mapping.site||null,horizon:number('r-horizon',36),threshold:number('r-threshold',.1),bootstrapReplicates:number('r-fair-bootstrap',100),seed:number('r-stress-seed',20261210)});
       updateReport();
       output.append(section('research-fairness-thresholds','Expanded subgroup fairness','IPCW threshold metrics, with each trade-off shown separately.',
