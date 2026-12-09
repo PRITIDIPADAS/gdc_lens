@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parseCsv } from '../src/lib/external-audit.js';
-import fs from 'node:fs';
 
 import {
   preflightResearchRows,
