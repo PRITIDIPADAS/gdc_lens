@@ -6,7 +6,7 @@ import {
   buildResearchReport, reportHtml,
 } from '../lib/research.js';
 import { parseCsv } from '../lib/external-audit.js';
-import { getPortfolioResults, buildPortfolioReport, portfolioReportHtml, portfolioReportCsv, recordPortfolioResult, clearPortfolioResults } from '../lib/portfolio.js';
+import { getPortfolioResults, buildPortfolioReport, portfolioReportHtml, portfolioReportCsv, recordPortfolioResult, clearPortfolioResults, removePortfolioResult } from '../lib/portfolio.js';
 import { sharedCsvPreflight } from '../lib/intake.js';
 
 const number = (id, fallback) => {
@@ -111,6 +111,7 @@ export async function render(root) {
       inputBytes=await selectedFile.arrayBuffer();
       rawText=await selectedFile.text();
       sourceRows=parseCsv(rawText);
+      removePortfolioResult('research-lab');
       fileName=selectedFile.name;
       status.textContent=fileName+' · '+fmt.int(sourceRows.length)+' rows · '+fmt.int(selectedFile.size)+' bytes · loaded locally.';
       // Fill obvious mappings without overwriting a user's manual choices after first load.
