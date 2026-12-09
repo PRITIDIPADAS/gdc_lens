@@ -115,9 +115,6 @@ await test('cross-page portfolio report collects aggregate Overview and Evidence
   assert.ok(!body.includes('profile_inputs'));
 });
 
-await test('installable app shell supports an offline research demo', async (page, context) => {
-
-
 await test('overview: judges see the central result, data and research boundaries immediately', async page => {
   await go(page, 'overview');
   assert.ok(await page.locator('h1').innerText().then(x=>x.includes('Does a breast-cancer prognosis model hold up')));
