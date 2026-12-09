@@ -191,9 +191,16 @@ async function show() {
     if (my !== token) return;
     clear(main);
     main.removeAttribute('aria-busy');
-    main.append(h('div', { class: 'wrap' }, h('div', { class: 'note warn', style: { margin: '40px 0' }, role: 'alert' },
-      h('p', { text: 'This page could not be loaded.' }), h('p', { class: 'small', text: String(err && err.message || err) }))));
-    console.error(err);
+    const detail = String(err && err.message || err || 'Unknown loading error');
+    const retry = h('button', { class: 'btn primary', type: 'button', text: 'Retry this section', onclick: () => { void show(); } });
+    main.append(h('div', { class: 'wrap' },
+      h('section', { class: 'section', role: 'alert', 'aria-live': 'assertive' },
+        h('div', { class: 'section-head' },
+          h('h1', { text: 'This section did not finish loading' }),
+          h('p', { text: 'The rest of GDC Lens is still available. Retry this section, or open another section from the navigation above.' })),
+        h('div', { class: 'note warn' }, h('p', { text: detail })),
+        h('div', { class: 'row' }, retry))));
+    console.error('GDC Lens section load failed:', err);
   }
 }
 
