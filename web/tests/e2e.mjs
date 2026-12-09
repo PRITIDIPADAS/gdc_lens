@@ -103,7 +103,7 @@ await test('cross-page portfolio report collects aggregate Overview and Evidence
   await summary.getByText('Held-out multi-cohort study evidence').waitFor();
   await summary.getByText('Held-out site evidence analysis').waitFor();
   await summary.getByRole('heading',{name:'Source-separated evaluation atlas'}).waitFor();
-  await summary.getByText(/Six held-out public TCGA-BRCA \/ METABRIC cohorts/).waitFor();
+  assert.equal(await summary.getByText(/Six held-out public TCGA-BRCA \/ METABRIC cohorts/).count(),2,'Overview and Evidence each retain their own evaluation context');
 
   const [download] = await Promise.all([
     page.waitForEvent('download'),
