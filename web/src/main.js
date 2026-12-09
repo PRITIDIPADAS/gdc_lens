@@ -8,7 +8,7 @@ const ROUTES = {
   hospital: { label: 'Hospital', title: 'Hospital check', load: () => import('./pages/hospital.js') },
   fairness: { label: 'Fairness', title: 'External AI fairness audit', load: () => import('./pages/fairness.js') },
   live: { label: 'Live GDC', title: 'Live GDC', load: () => import('./pages/live.js') },
-  methods: { label: 'Methods', title: 'Methods and limits', load: () => import('./pages/methods.js') },
+  methods: { label: 'Methods', title: 'Methods and evidence', load: () => import('./pages/methods.js') },
 };
 const DEFAULT = 'predict';
 const NAME = 'GDC Lens';
@@ -45,7 +45,7 @@ function buildChrome() {
     nav, h('div', { class: 'tools' },
       h('a', { class: 'btn quiet', href: 'https://github.com/PRITIDIPADAS/gdc_lens', target: '_blank', rel: 'noopener', text: 'Code' }), themeBtn)));
   document.getElementById('foot').append(h('div', { class: 'foot-in' },
-    h('p', {}, 'Research use only. GDC Lens is not a medical device and its estimates are not for decisions about individual patients.'),
+    h('p', {}, 'Research workspace for model exploration and validation. GDC Lens is not a medical device and does not provide individual-care recommendations.'),
     h('p', {}, 'Data: NCI Genomic Data Commons (TCGA-BRCA, release 46) and METABRIC through cBioPortal. Everything on these pages runs in your browser; nothing you enter is sent anywhere, except the Live GDC page, which reads public cases from the GDC.'),
     h('p', {}, 'External model subgroup auditing is also performed locally in the browser; supplied predictions are not uploaded.'),
     h('p', {}, 'Code, analysis plan and deviations: ', h('a', { href: 'https://github.com/PRITIDIPADAS/gdc_lens', target: '_blank', rel: 'noopener', text: 'github.com/PRITIDIPADAS/gdc_lens' }), '. MIT licence. Fonts: Inter, Fraunces and JetBrains Mono (SIL Open Font License).')));

@@ -176,8 +176,14 @@ await test('external fairness: synthetic predictions render intersectional calib
   fs.writeFileSync(referenceFile, referenceRows.join('\n'));
   await page.locator('#f-reference').setInputFiles(referenceFile);
   await page.waitForSelector('text=/Training reference loaded/');
+  await page.fill('#f-groups', 'ER, age_band, stage, HER2');
+  await page.fill('#f-bins', '12');
+  await page.fill('#f-bootstrap', '50');
   await page.click('button:has-text("Run external-model evaluation")');
   await page.waitForSelector('#fairness-results h2:has-text("External model evaluation")', { timeout: 60000 });
+  await page.waitForSelector('#fairness-calibration-update h2:has-text("Calibration update laboratory")', { timeout: 15000 });
+  assert.ok((await page.locator('#fairness-calibration-update').innerText()).includes('Intercept + slope update'));
+  assert.ok((await page.locator('#fairness-calibration').innerText()).includes('Bin 12'), 'custom calibration-bin count is reflected in the atlas');
   assert.ok(await page.locator('#fairness-results table').count() >= 1, 'subgroup metric table visible');
   assert.ok(await page.locator('#fairness-calibration table').count() >= 1, 'risk-bin calibration table visible');
   assert.equal(await page.locator('#fairness-calibration figure.fig').count(), 1, 'predicted-versus-observed calibration plot visible');

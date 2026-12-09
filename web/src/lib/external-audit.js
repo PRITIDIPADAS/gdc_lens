@@ -77,7 +77,7 @@ function metricValues(rows, cfg, tau) {
 }
 
 export function calibrationBins(rows, cfg, binCount = 5) {
-  if (!Number.isInteger(binCount) || binCount < 2 || binCount > 10) throw new Error('Calibration bins must be between 2 and 10.');
+  if (!Number.isInteger(binCount) || binCount < 2 || binCount > rows.length) throw new Error('Calibration bins must be an integer from 2 through the number of records.');
   const ranked = rows.map((row, index) => ({
     index, time: number(row, cfg.timeCol), event: number(row, cfg.eventCol), risk: number(row, cfg.riskCol),
   })).sort((a, b) => a.risk - b.risk || a.index - b.index);
@@ -154,15 +154,19 @@ function subgroupSpecs(columns) {
   for (let i = 0; i < columns.length; i++) {
     for (let j = i + 1; j < columns.length; j++) specs.push([columns[i], columns[j]]);
   }
+  if (columns.length > 2) specs.push([...columns]);
   return specs;
 }
 
 export function auditSurvivalSubgroups(rows, cfg) {
   if (!Array.isArray(rows) || !rows.length) throw new Error('Load a non-empty CSV first.');
-  const groupCols = [...new Set([cfg.groupCol, cfg.group2Col, cfg.group3Col].filter(Boolean))];
+  const groupCols = [...new Set((Array.isArray(cfg.groupCols) ? cfg.groupCols : [cfg.groupCol, cfg.group2Col, cfg.group3Col]).filter(Boolean).map(x => String(x).trim()).filter(Boolean))];
   const required = [cfg.riskCol, cfg.timeCol, cfg.eventCol, cfg.clusterCol, ...groupCols];
   for (const key of required) if (!key || !(key in rows[0])) throw new Error('Required column not found: ' + key);
   if (!groupCols.length) throw new Error('Choose at least one subgroup column.');
+  if (!Number.isInteger(cfg.minN) || cfg.minN < 1 || !Number.isInteger(cfg.minEvents) || cfg.minEvents < 0 || !Number.isInteger(cfg.minNonevents) || cfg.minNonevents < 0) {
+    throw new Error('Minimum subgroup size and event counts must be non-negative whole numbers; minimum N must be at least one.');
+  }
   if (rows.some(row => !String(row[cfg.clusterCol] ?? '').trim() || groupCols.some(c => !String(row[c] ?? '').trim()))) {
     throw new Error('Centre and selected subgroup values must be present for all rows.');
   }
@@ -202,7 +206,7 @@ export function auditSurvivalSubgroups(rows, cfg) {
     const grouped = new Map();
     for (const row of rows) {
       const values = columns.map(c => String(row[c]));
-      const key = values.join(' | ');
+      const key = JSON.stringify(values);
       if (!grouped.has(key)) grouped.set(key, { values, rows: [] });
       grouped.get(key).rows.push(row);
     }
@@ -241,7 +245,7 @@ export function auditSurvivalSubgroups(rows, cfg) {
         status: 'METRICS_AVAILABLE',
         tau_months: tau,
         metrics,
-        calibration_bins: calibrationBins(groupRows, cfg, cfg.calibrationBins || 5),
+        calibration_bins: groupRows.length >= 2 ? calibrationBins(groupRows, cfg, Math.min(cfg.calibrationBins || 5, groupRows.length)) : [],
         cluster_bootstrap: clusterBootstrap,
       });
     }
@@ -336,6 +340,181 @@ export function splitConformal(rows, cfg, alpha = .10, minN = 50, minClass = 10)
       'Coverage is marginal, not subgroup-conditional or event-time coverage.',
     ],
   };
+}
+
+
+function stableLogit(p) {
+  const value = Math.max(1e-6, Math.min(1 - 1e-6, p));
+  return Math.log(value / (1 - value));
+}
+
+function stableSigmoid(value) {
+  if (value >= 0) {
+    const z = Math.exp(-Math.min(value, 700));
+    return 1 / (1 + z);
+  }
+  const z = Math.exp(Math.max(value, -700));
+  return z / (1 + z);
+}
+
+function fitInterceptShift(points) {
+  const target = points.reduce((sum, x) => sum + x.y, 0);
+  let lo = -30, hi = 30;
+  for (let i = 0; i < 100; i++) {
+    const mid = (lo + hi) / 2;
+    const predicted = points.reduce((sum, x) => sum + stableSigmoid(x.x + mid), 0);
+    if (predicted > target) hi = mid;
+    else lo = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+function fitLogisticRecalibration(points) {
+  let intercept = 0, slope = 1;
+  const loss = (a, b) => points.reduce((sum, x) => {
+    const z = a + b * x.x;
+    const softplus = z > 35 ? z : z < -35 ? Math.exp(z) : Math.log1p(Math.exp(z));
+    return sum + softplus - x.y * z;
+  }, 0);
+  let currentLoss = loss(intercept, slope);
+  for (let iteration = 0; iteration < 100; iteration++) {
+    let g0 = 0, g1 = 0, h00 = 0, h01 = 0, h11 = 0;
+    for (const x of points) {
+      const p = stableSigmoid(intercept + slope * x.x);
+      const residual = p - x.y, weight = p * (1 - p);
+      g0 += residual;
+      g1 += residual * x.x;
+      h00 += weight;
+      h01 += weight * x.x;
+      h11 += weight * x.x * x.x;
+    }
+    const determinant = h00 * h11 - h01 * h01;
+    if (!(determinant > 1e-12) || !Number.isFinite(determinant)) {
+      throw new Error('The calibration predictors do not contain enough variation for a stable slope fit.');
+    }
+    const da = (h11 * g0 - h01 * g1) / determinant;
+    const db = (-h01 * g0 + h00 * g1) / determinant;
+    if (!Number.isFinite(da) || !Number.isFinite(db)) throw new Error('The logistic calibration fit was numerically unstable.');
+    let scale = 1, nextIntercept = intercept, nextSlope = slope, nextLoss = currentLoss;
+    while (scale >= 1 / 1024) {
+      nextIntercept = intercept - scale * da;
+      nextSlope = slope - scale * db;
+      nextLoss = loss(nextIntercept, nextSlope);
+      if (Number.isFinite(nextLoss) && nextLoss <= currentLoss + 1e-10) break;
+      scale /= 2;
+    }
+    if (scale < 1 / 1024 || Math.abs(nextIntercept) > 25 || Math.abs(nextSlope) > 25) {
+      throw new Error('The calibration slope fit did not converge to a stable solution.');
+    }
+    const delta = Math.max(Math.abs(nextIntercept - intercept), Math.abs(nextSlope - slope));
+    intercept = nextIntercept;
+    slope = nextSlope;
+    currentLoss = nextLoss;
+    if (delta < 1e-8) return { intercept, slope, converged: true, iterations: iteration + 1 };
+  }
+  throw new Error('The calibration slope fit did not converge within 100 iterations.');
+}
+
+/**
+ * Fixed-horizon recalibration sensitivity analysis.
+ * Fits only on rows marked "calibration" and scores only rows marked "evaluation".
+ * Censored-before-horizon rows are excluded from this binary sensitivity analysis;
+ * the primary survival audit remains censoring-aware and separate.
+ */
+export function calibrationUpdateLab(rows, cfg, options = {}) {
+  if (!Array.isArray(rows) || !rows.length) throw new Error('Load a non-empty CSV first.');
+  const minCalibration = options.minCalibration ?? 50;
+  const minEvaluation = options.minEvaluation ?? 30;
+  const minPerClass = options.minPerClass ?? 10;
+  const splitRows = rows.map((row, index) => ({ row, index, split: String(row.split || '').trim().toLowerCase() }))
+    .filter(x => x.split === 'calibration' || x.split === 'evaluation');
+  const calibrSource = splitRows.filter(x => x.split === 'calibration');
+  const evalSource = splitRows.filter(x => x.split === 'evaluation');
+  const known = source => source.map(x => {
+    const risk = number(x.row, cfg.riskCol);
+    if (risk < 0 || risk > 1) throw new Error('Predicted risks must be probabilities in [0,1].');
+    const y = knownHorizonLabel(x.row, cfg.timeCol, cfg.eventCol, cfg.horizon);
+    return { source_row: x.index + 2, risk, y };
+  });
+  const calibration = known(calibrSource).filter(x => x.y !== null);
+  const evaluation = known(evalSource).filter(x => x.y !== null);
+  const classCounts = values => ({
+    events: values.filter(x => x.y === 1).length,
+    nonevents: values.filter(x => x.y === 0).length,
+  });
+  const calCounts = classCounts(calibration), evalCounts = classCounts(evaluation);
+  const base = {
+    method: 'fixed-horizon logistic recalibration on known-status rows',
+    horizon_months: cfg.horizon,
+    n_calibration_known: calibration.length,
+    n_calibration_excluded_before_horizon: calibrSource.length - calibration.length,
+    calibration_events: calCounts.events,
+    calibration_nonevents: calCounts.nonevents,
+    n_evaluation_known: evaluation.length,
+    n_evaluation_excluded_before_horizon: evalSource.length - evaluation.length,
+    evaluation_events: evalCounts.events,
+    evaluation_nonevents: evalCounts.nonevents,
+  };
+  if (!calibrSource.length || !evalSource.length) {
+    return { ...base, status: 'SPLIT_REQUIRED', reason: 'Add a split column with separate calibration and evaluation rows.' };
+  }
+  if (calibration.length < minCalibration || Math.min(calCounts.events, calCounts.nonevents) < minPerClass) {
+    return { ...base, status: 'CALIBRATION_SAMPLE_INCOMPLETE', reason: 'The calibration split needs at least ' + minCalibration + ' known outcomes and ' + minPerClass + ' events and non-events.' };
+  }
+  if (evaluation.length < minEvaluation || Math.min(evalCounts.events, evalCounts.nonevents) < minPerClass) {
+    return { ...base, status: 'EVALUATION_SAMPLE_INCOMPLETE', reason: 'The evaluation split needs at least ' + minEvaluation + ' known outcomes and ' + minPerClass + ' events and non-events.' };
+  }
+
+  try {
+    const fitPoints = calibration.map(x => ({ x: stableLogit(x.risk), y: x.y }));
+    const shift = fitInterceptShift(fitPoints);
+    const slopeFit = fitLogisticRecalibration(fitPoints);
+    const predictions = evaluation.map(x => ({
+      source_row: x.source_row,
+      observed_event_by_horizon: x.y,
+      original_risk: x.risk,
+      intercept_only_risk: stableSigmoid(stableLogit(x.risk) + shift),
+      intercept_slope_risk: stableSigmoid(slopeFit.intercept + slopeFit.slope * stableLogit(x.risk)),
+    }));
+    const summarize = key => {
+      const n = predictions.length;
+      const meanPredicted = predictions.reduce((sum, x) => sum + x[key], 0) / n;
+      const observed = predictions.reduce((sum, x) => sum + x.observed_event_by_horizon, 0) / n;
+      const brierScore = predictions.reduce((sum, x) => sum + (x[key] - x.observed_event_by_horizon) ** 2, 0) / n;
+      return {
+        n,
+        mean_predicted_risk: meanPredicted,
+        observed_event_fraction: observed,
+        calibration_gap: meanPredicted - observed,
+        absolute_calibration_gap: Math.abs(meanPredicted - observed),
+        brier: brierScore,
+      };
+    };
+    return {
+      ...base,
+      status: 'FITTED',
+      fits: {
+        intercept_only_logit_shift: shift,
+        logistic_intercept: slopeFit.intercept,
+        logistic_slope: slopeFit.slope,
+        logistic_iterations: slopeFit.iterations,
+      },
+      evaluation: {
+        original: summarize('original_risk'),
+        intercept_only: summarize('intercept_only_risk'),
+        intercept_slope: summarize('intercept_slope_risk'),
+      },
+      predictions,
+      assumptions: [
+        'Calibration and evaluation splits are disjoint as declared in the input file.',
+        'Only observations with known event status at the selected horizon enter this fixed-horizon analysis.',
+        'The fixed-horizon known-status analysis is not an IPCW survival estimate and does not correct informative censoring.',
+        'The calibration update is an exploratory sensitivity analysis; it does not establish deployment benefit.',
+      ],
+    };
+  } catch (error) {
+    return { ...base, status: 'FIT_UNSTABLE', reason: String(error.message || error) };
+  }
 }
 
 function logSumExp(values) {
