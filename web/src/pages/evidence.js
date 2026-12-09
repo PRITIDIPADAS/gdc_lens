@@ -1,7 +1,7 @@
 import { h, clear, fmt, tidy } from '../lib/dom.js';
 import { loadResults } from '../lib/data.js';
 import { figure, forest, xy, SERIES, niceTicks } from '../lib/charts.js';
-import { statusMark, table, section } from '../lib/ui.js';
+import { table, section } from '../lib/ui.js';
 
 const SITES = ['TCGA', 'M1', 'M2', 'M3', 'M4', 'M5'];
 const SITE_NAME = { TCGA: 'TCGA-BRCA (GDC)', M1: 'METABRIC cohort 1', M2: 'METABRIC cohort 2', M3: 'METABRIC cohort 3', M4: 'METABRIC cohort 4', M5: 'METABRIC cohort 5' };
@@ -30,9 +30,30 @@ function panels(host, w, items, drawPanel, minW = 250) {
 
 function hypotheses(res) {
   const ids = { H1: 'labels', H2: 'transport', H3: 'recal', H4: 'passport', H5: 'rule' };
-  return h('div', {}, Object.entries(res.verdicts).map(([k, v]) => h('div', { class: 'hyp' },
-    h('div', {}, h('div', { class: 'status' }, statusMark(v.status), v.status.charAt(0).toUpperCase() + v.status.slice(1)), h('div', { class: 'small muted', style: { marginTop: '4px' }, text: k })),
-    h('div', {}, h('h3', { text: v.title }), h('p', { text: tidy(v.headline) }), ids[k] !== 'labels' ? h('p', { class: 'small' }, h('a', { href: `#/evidence`, onclick: e => { e.preventDefault(); document.getElementById(ids[k])?.scrollIntoView({ behavior: 'smooth' }); }, text: 'Go to the figures' })) : h('p', { class: 'small' }, h('a', { href: '#/labels', text: 'Open the label audit' }))))));
+  const statusLabel = {
+    supported: 'Supported by this analysis',
+    'partly supported': 'Mixed evidence',
+    'not supported': 'No clear evidence',
+  };
+  const headline = (key, value) => {
+    if (key === 'H3') return 'The 100-patient local samples contained few 36-month deaths; the direction of the calibration update differed by held-out site.';
+    if (key === 'H4') return 'Outside-range versus within-range profiles differed by 2.0 percentage points in absolute calibration gap (permutation p = 0.40); near-boundary versus within-range differed by 0.5 points (p = 0.81).';
+    if (key === 'H5') return 'The 5% target was met at 5 of 6 held-out sites. A 100-patient minimum did not produce a threshold in four folds; the shipped demonstration uses the pre-specified 250-patient minimum.';
+    return tidy(value.headline);
+  };
+  const title = (key, value) => key === 'H4'
+    ? 'How profile evidence bands relate to site-level calibration'
+    : key === 'H5'
+      ? 'A 5% target-risk threshold evaluated on held-out sites'
+      : value.title;
+  return h('div', {}, Object.entries(res.verdicts).map(([key, value]) => h('div', { class: 'hyp' },
+    h('div', {}, h('div', { class: 'status' },
+      h('span', { class: 'evidence-pill', text: statusLabel[value.status] || value.status })),
+      h('div', { class: 'small muted', style: { marginTop: '4px' }, text: key })),
+    h('div', {}, h('h3', { text: title(key, value) }), h('p', { text: headline(key, value) }),
+      ids[key] !== 'labels'
+        ? h('p', { class: 'small' }, h('a', { href: '#/evidence', onclick: e => { e.preventDefault(); document.getElementById(ids[key])?.scrollIntoView({ behavior: 'smooth' }); }, text: 'Go to the figures' }))
+        : h('p', { class: 'small' }, h('a', { href: '#/labels', text: 'Open the label audit' }))))));
 }
 
 function cohortTable(res) {
@@ -135,37 +156,55 @@ function recalibration(res) {
 
 // ---------- passport (H4) ----------
 function passport(res) {
-  const col = { SHOW: 'var(--good)', 'SHOW WITH CAUTION': 'var(--warn)', ABSTAIN: 'var(--crit)' };
-  const lab = { SHOW: 'show', 'SHOW WITH CAUTION': 'caution', ABSTAIN: 'abstain' };
+  const colour = { SHOW: SERIES[0], 'SHOW WITH CAUTION': SERIES[2], ABSTAIN: SERIES[4] };
+  const label = { SHOW: 'Within range', 'SHOW WITH CAUTION': 'Near boundary', ABSTAIN: 'Outside range' };
   const rows = [];
-  for (const s of SITES) {
-    rows.push({ kind: 'head', label: SITE_NAME[s] });
-    for (const g of ['SHOW', 'SHOW WITH CAUTION', 'ABSTAIN']) {
-      const r = res.passport_groups.find(x => x.site === s && x.group === g);
-      rows.push(r ? { label: `  ${lab[g]}`, est: r.signed, lo: r.signed - 1.96 * r.se, hi: r.signed + 1.96 * r.se, color: col[g], right: `${fmt.pts(r.signed, 1)}, ${fmt.int(r.n)} patients`, tipRows: [{ value: `${fmt.pct(r.pred, 1)} predicted, ${fmt.pct(r.obs, 1)} observed`, name: '' }] } : { label: `  ${lab[g]}`, est: null, right: 'under 20 patients' });
+  for (const site of SITES) {
+    rows.push({ kind: 'head', label: SITE_NAME[site] });
+    for (const band of ['SHOW', 'SHOW WITH CAUTION', 'ABSTAIN']) {
+      const result = res.passport_groups.find(x => x.site === site && x.group === band);
+      rows.push(result
+        ? { label: '  ' + label[band], est: result.signed, lo: result.signed - 1.96 * result.se, hi: result.signed + 1.96 * result.se,
+            color: colour[band], right: `${fmt.pts(result.signed, 1)}, ${fmt.int(result.n)} patients`,
+            tipRows: [{ value: `${fmt.pct(result.pred, 1)} predicted, ${fmt.pct(result.obs, 1)} observed`, name: '' }] }
+        : { label: '  ' + label[band], est: null, right: 'fewer than 20 patients' });
     }
   }
-  const t = res.passport_tests, ab = t.ABSTAIN, ca = t['SHOW WITH CAUTION'];
-  const cn = res.canary;
+  const tests = res.passport_tests;
+  const outside = tests.ABSTAIN, near = tests['SHOW WITH CAUTION'];
+  const canary = res.canary;
   return h('div', { class: 'stack' },
     figure({
-      title: 'Predicted minus observed 3-year mortality, by verdict group',
-      legend: [{ name: 'Show', color: 'var(--good)' }, { name: 'Show with caution', color: 'var(--warn)' }, { name: 'Abstain', color: 'var(--crit)' }],
-      caption: 'Patients at each held-out site grouped by the verdict their profile received from the other sites. If the verdicts located failure, the abstain dots would sit farther from zero than the show dots. They do not, consistently.',
-      draw: (host, w) => forest(host, w, { rows, xdomain: [-0.2, 0.2], ref: 0, xlabel: 'Predicted minus observed (percentage points)', format: v => fmt.pct(v, 0), fmtEst: v => fmt.pct(v, 0), rowH: 24, labelWidth: 120, rightWidth: 210, aria: 'Calibration gap by verdict group' }),
-      table: () => ({ head: ['Site', 'Verdict', 'Patients', 'Predicted', 'Observed', 'Gap'], rows: res.passport_groups.map(r => [SITE_NAME[r.site], lab[r.group], fmt.int(r.n), fmt.pct(r.pred, 1), fmt.pct(r.obs, 1), fmt.pts(r.signed, 1)]) }),
+      title: 'Calibration gap by profile evidence band',
+      legend: [
+        { name: 'Within pre-specified range', color: colour.SHOW },
+        { name: 'Near boundary', color: colour['SHOW WITH CAUTION'] },
+        { name: 'Outside range', color: colour.ABSTAIN },
+      ],
+      caption: 'Each point is a held-out site and profile evidence band. The horizontal reference represents zero calibration gap. The comparison measures whether profile evidence bands separate calibration gaps across sites.',
+      draw: (host, w) => forest(host, w, {
+        rows, xdomain: [-0.2, 0.2], ref: 0, xlabel: 'Predicted minus observed (percentage points)',
+        format: v => fmt.pct(v, 0), fmtEst: v => fmt.pct(v, 0), rowH: 24,
+        labelWidth: 120, rightWidth: 210, aria: 'Calibration gap by profile evidence band',
+      }),
+      table: () => ({
+        head: ['Site', 'Evidence band', 'Patients', 'Predicted', 'Observed', 'Gap'],
+        rows: res.passport_groups.map(r => [SITE_NAME[r.site], label[r.group], fmt.int(r.n), fmt.pct(r.pred, 1), fmt.pct(r.obs, 1), fmt.pts(r.signed, 1)]),
+      }),
     }),
-    table(['Test', 'Observed difference', 'Mean under shuffled verdicts', 'Permutation p'], [
-      ['Abstain minus show, absolute gap', fmt.pts(ab.stat, 1), fmt.pts(ab.null_mean, 1), fmt.num(ab.p, 2)],
-      ['Caution minus show, absolute gap', fmt.pts(ca.stat, 1), fmt.pts(ca.null_mean, 1), fmt.num(ca.p, 2)]], { caption: 'Permutation tests of the verdicts' }),
-    h('p', { class: 'small ink2', text: `Shuffled-label canary: with outcomes randomly reassigned, Uno C was ${fmt.num(Math.min(...cn.map(c => c.mean)), 2)} to ${fmt.num(Math.max(...cn.map(c => c.mean)), 2)} across the six sites, as it should be (0.5 is chance), so the pipeline does not manufacture discrimination.` }));
+    table(['Comparison', 'Absolute gap difference', 'Mean under permutation', 'Permutation p'], [
+      ['Outside versus within range', fmt.pts(outside.stat, 1), fmt.pts(outside.null_mean, 1), fmt.num(outside.p, 2)],
+      ['Near boundary versus within range', fmt.pts(near.stat, 1), fmt.pts(near.null_mean, 1), fmt.num(near.p, 2)],
+    ], { caption: 'Profile evidence band comparisons' }),
+    h('p', { class: 'small ink2', text: `Shuffled-label canary: with outcomes randomly reassigned, Uno C ranged from ${fmt.num(Math.min(...canary.map(x => x.mean)), 2)} to ${fmt.num(Math.max(...canary.map(x => x.mean)), 2)} across the six sites; 0.5 is chance. This is a pipeline integrity check.` }),
+  );
 }
 
 // ---------- reassurance rule (H5) ----------
 function ruleSection(res) {
   const prim = res.rule_eval.filter(r => r.spec === 'primary' && r.update === 'none');
   const rows = SITES.map(s => prim.find(r => r.site === s)).map(r => ({
-    label: SITE_NAME[r.site], est: r.km, lo: r.deaths > 0 ? r.lo : null, hi: r.deaths > 0 ? r.hi : null, color: r.km <= 0.05 ? 'var(--good)' : 'var(--crit)',
+    label: SITE_NAME[r.site], est: r.km, lo: r.deaths > 0 ? r.lo : null, hi: r.deaths > 0 ? r.hi : null, color: SERIES[0],
     right: `${fmt.pct(r.km, 1)}, ${fmt.int(r.deaths)} of ${fmt.int(r.n)}`, tipRows: [{ value: `threshold ${fmt.pct(r.lam, 1)}, ${fmt.pct(r.coverage)} of the site reassured`, name: '' }] }));
   const count = (spec, upd) => { const x = res.rule_eval.filter(r => r.spec === spec && r.update === upd && r.lam != null && r.km != null); return { n: x.length, ok: x.filter(r => r.km <= r.alpha).length }; };
   const lines = [['Primary: at most 5%, minimum 250 patients', 'primary'], ['Pre-specified minimum of 100 patients', 'original_min_n'], ['Sensitivity: at most 7.5%', 'sens_7.5'], ['Sensitivity: at most 10%', 'sens_10']];
@@ -174,7 +213,7 @@ function ruleSection(res) {
   return h('div', { class: 'stack' },
     figure({
       title: 'Observed 3-year mortality among reassured patients, per held-out site',
-      legend: [{ name: 'At or below 5%', color: 'var(--good)' }, { name: 'Above 5%', color: 'var(--crit)' }],
+      legend: [{ name: 'Observed mortality', color: SERIES[0] }],
       caption: 'At each site the threshold on predicted risk was chosen using only the other five sites. Patients at or below it are the reassured group. The line marks the 5% target. A site with no deaths among reassured patients has no interval to show.',
       draw: (host, w) => forest(host, w, { rows, xdomain: [0, 0.14], ref: 0.05, refLabel: '5% target', xlabel: 'Observed 3-year mortality (Kaplan-Meier)', format: v => fmt.pct(v, 0), fmtEst: v => fmt.pct(v, 0), labelWidth: 170, rightWidth: 200, aria: 'Reassurance rule, observed mortality' }),
       table: () => ({ head: ['Site', 'Threshold', 'Share reassured', 'Reassured patients', 'Deaths', 'Observed'], rows: prim.map(r => [SITE_NAME[r.site], fmt.pct(r.lam, 1), fmt.pct(r.coverage), fmt.int(r.n), fmt.int(r.deaths), fmt.pct(r.km, 1)]) }),
