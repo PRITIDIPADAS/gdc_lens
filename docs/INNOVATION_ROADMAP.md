@@ -21,7 +21,7 @@ The design principle is **evidence first, not warning first**. The primary inter
 
 | Feature | Implementation | Acceptance check |
 | :--- | :--- | :--- |
-| Evidence-first prediction tiers | Replaced apologetic verdict copy with Strong, Moderate and Limited evidence tiers; removed the manual show-anyway override | Existing prediction tests plus browser interaction checks |
+| Evidence-first prediction tiers | Replaced traffic-light verdict copy with Within range, Near boundary and Outside range evidence bands; the numeric model estimate remains visible for every profile and the manual show-anyway override is removed | Existing prediction tests plus browser interaction checks |
 | Exact Cox feature decomposition | Age, pT, pN, ER, PR and HER2 contributions on the fitted log-hazard scale relative to the reference profile | Sum of contributions equals the model linear-predictor difference to numerical tolerance |
 | Intersectional subgroup evaluation | External audit supports one-, two- and three-variable selections, reporting selected dimensions and pairwise intersections | Synthetic tests verify both individual and paired groups |
 | Risk-bin calibration | Equal-sized predicted-risk bins with mean predicted risk, Kaplan-Meier observed risk, event count and early-censoring count | Bin counts sum to the full subgroup size |
