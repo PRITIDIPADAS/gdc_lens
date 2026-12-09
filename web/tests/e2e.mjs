@@ -111,6 +111,11 @@ await test('cross-page portfolio report collects aggregate Overview and Evidence
   assert.equal(report.privacy.patient_level_rows_exported, false);
   assert.ok(report.results.some(x => x.route === 'overview'));
   assert.ok(report.results.some(x => x.route === 'evidence'));
+  const overviewSection=report.results.find(x=>x.id==='overview-study');
+  const evidenceSection=report.results.find(x=>x.id==='evidence');
+  assert.equal(overviewSection.aggregate_tables.held_out_cohorts.rows.length,6);
+  assert.equal(evidenceSection.aggregate_tables.held_out_site_discrimination.rows.length,6);
+  assert.ok(report.results.find(x=>x.id==='labels').aggregate_tables.censoring_label_bias.rows.length>=2);
   assert.equal(report.run_manifest_schema,'gdclens.run_manifest.v1');
   assert.equal(report.manifest_coverage.sections_with_manifest,2);
   assert.ok(report.results.every(x=>x.run_manifest?.schema==='gdclens.run_manifest.v1'));
