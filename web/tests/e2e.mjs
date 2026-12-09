@@ -219,12 +219,16 @@ await test('predict: evidence labels never overlap names at desktop, tablet and 
 await test('predict: two-profile comparison and explicit explanation export', async page => {
   await go(page, 'predict');
   await page.getByRole('button', { name: 'Save current as profile A' }).click();
-  await page.fill('#age-num', '70');
-  await page.dispatchEvent('#age-num', 'change');
+  await page.locator('input[aria-label="Age slider"]').evaluate(el => {
+    el.value = '70';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.waitForFunction(() => document.querySelector('#age-num')?.value === '70');
+  await page.waitForTimeout(100);
   await page.getByRole('button', { name: 'Save current as profile B' }).click();
   const comparison = page.locator('.profile-comparison');
-  assert.ok((await comparison.innerText()).includes('Profile A: Age 58'));
-  assert.ok((await comparison.innerText()).includes('Profile B: Age 70'));
+  assert.match(await comparison.innerText(),/Profile A:\\s*Age 58/);
+  assert.match(await comparison.innerText(),/Profile B:\\s*Age 70/);
   assert.ok(await comparison.locator('table tbody tr').count() >= 4);
   const [explanationDownload] = await Promise.all([
     page.waitForEvent('download'),
