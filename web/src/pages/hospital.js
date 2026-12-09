@@ -1,10 +1,12 @@
 import { h, clear, fmt, download } from '../lib/dom.js';
 import { loadResults, loadModel, loadGrid, demoUrl } from '../lib/data.js';
 import { figure, forest, xy, SERIES } from '../lib/charts.js';
-import { table, section, note } from '../lib/ui.js';
+import { table, section, note, preflightPanel } from '../lib/ui.js';
 import { gridIndex } from '../lib/model.js';
 import { unoCFast } from '../lib/stats.js';
-import { parseCsv, readPatients, analyse, ruleCheck, ruleStatus, bootstrapUno, deathsNeeded, kappaHalfWidth, verdictCounts, FIELD_LABEL } from '../lib/hospital.js';
+import { parseCsv, mapColumns, readPatients, analyse, ruleCheck, ruleStatus, bootstrapUno, deathsNeeded, kappaHalfWidth, verdictCounts, FIELD_LABEL } from '../lib/hospital.js';
+import { sharedCsvPreflight } from '../lib/intake.js';
+import { recordPortfolioResult, removePortfolioResult } from '../lib/portfolio.js';
 
 const SITE_NAME = { TCGA: 'TCGA-BRCA (GDC)', M1: 'METABRIC cohort 1', M2: 'METABRIC cohort 2', M3: 'METABRIC cohort 3', M4: 'METABRIC cohort 4', M5: 'METABRIC cohort 5' };
 const TEMPLATE = 'age,T,N,ER,PR,HER2,time_months,event\n58,1,0,pos,pos,neg,61.2,0\n47,2,1,neg,neg,pos,34.0,1\n71,2,0,pos,unk,unk,18.5,0\n';
@@ -228,14 +230,25 @@ export async function render(root) {
   async function useDemo() {
     try { const r = await fetch(demoUrl()); if (!r.ok) throw new Error(String(r.status)); run(await r.text(), 'demo_hospital.csv (synthetic)'); } catch (e) { clear(status); status.append(note(`Could not load the example file (${e.message}).`)); }
   }
-  const remove = () => { token++; clear(status); clear(out); };
+  const remove = () => { token++; clear(status); clear(out); removePortfolioResult('hospital'); };
 
   async function run(text, name) {
     const me = ++token;
     clear(status); clear(out);
-    const { patients, report } = readPatients(parseCsv(text));
+    const parsed = parseCsv(text);
+    const map = mapColumns(parsed.header);
+    const timeIndex = map.time ?? map.timeDays ?? map.timeYears;
+    const timeColumn = Number.isInteger(timeIndex) ? parsed.header[timeIndex] : null;
+    const eventColumn = Number.isInteger(map.event) ? parsed.header[map.event] : null;
+    const intakeRows = parsed.rows.map(values => Object.fromEntries(parsed.header.map((key, index) => [key, values[index] ?? ''])));
+    const intake = sharedCsvPreflight(intakeRows, {
+      profile: 'hospital', timeCol: timeColumn, eventCol: eventColumn,
+      timeUnit: map.timeDays != null ? 'days' : map.timeYears != null ? 'years' : 'months', horizon: 36,
+    });
+    const { patients, report } = readPatients(parsed);
+    status.append(preflightPanel(intake, 'hospital-shared-preflight'));
     status.append(readingReport(name, report));
-    if (report.error) return;
+    if (report.error || intake.status === 'BLOCKED') return;
     if (patients.length < 30) status.append(note(`Only ${patients.length} usable patients are present. The page still shows available descriptive information; estimates and resampling may be unstable or non-estimable.`, 'warn'));
     const grid = await loadGrid().catch(() => null);
     if (me !== token) return;
@@ -272,6 +285,13 @@ export async function render(root) {
       clear(rankHost);
       rankHost.append(rankingFigure(res, A));
       dlReport.disabled = false; dlCsv.disabled = false;
+      recordPortfolioResult({
+        id: 'hospital', route: 'hospital', title: 'Local hospital cohort check',
+        summary: { rows_read: report.read, patients_used: A.n, deaths_observed: A.deaths, median_followup_months: A.followup, known_status_fraction_36m: A.known36 },
+        metrics: { uno_c: A.c.est, uno_c_bootstrap_sd: sd, observed_mortality_36m: A.km?.[36]?.est, mean_model_risk_36m: A.meanPred?.[36] },
+        evidence_type: 'locally analysed patient-level cohort; only aggregate summaries are retained in this tab',
+        notes: ['Local results are specific to the uploaded cohort and do not establish prospective performance.', 'The uploaded file and patient-level rows are not written to the portfolio report.'],
+      });
     });
   }
 
