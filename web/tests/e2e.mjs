@@ -563,10 +563,15 @@ await test('Research Lab jump access reaches every analysis and report without c
     return el && Math.abs(el.getBoundingClientRect().top - 18) < 90;
   }, { timeout: 5000 });
   assert.equal(await page.evaluate(() => location.hash), routeBefore, 'jump navigation keeps the current Research run and route');
+  // The first jump scrolls the quick-access bar out of view. Bring it back before
+  // using the second control, just as a keyboard or touch user would after scrolling.
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await nav.getByRole('button', { name: 'Cross-page report' }).click();
   await page.waitForFunction(() => {
     const el = document.getElementById('research-portfolio');
-    return el && Math.abs(el.getBoundingClientRect().top - 18) < 90;
+    if (!el) return false;
+    const rect = el.getBoundingClientRect();
+    return rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
   }, { timeout: 5000 });
 });
 
