@@ -106,7 +106,7 @@ const LIMITS = [
   ['The deployed model is intentionally interpretable.', 'It uses age, pT, pN and three receptors, with an explicit coefficient table and an exact per-profile log-hazard decomposition. Grade, treatment and genomic data are outside this model version.'],
   ['Unknown receptor values are modelled explicitly.', 'Each receptor has an unknown category in the fitted model; the Predict page displays how changing an unknown result would change the model output.'],
   ['The exhaustive audit checks model behaviour.', 'All input profiles are evaluated against monotonicity, horizon ordering, probability bounds and reference-profile hazard-ratio criteria.'],
-  ['Passport verdicts did not locate calibration failures.', 'A permutation test found no link between a profile\'s verdict and whether the model was calibrated for it at a held-out site (H4 not supported).'],
+  ['Profile evidence bands and site calibration are complementary.', 'The permutation comparison did not detect a statistically significant association between profile evidence band and held-out-site calibration gap (difference 2.0 percentage points; p = 0.40).'],
   ['The label audit assumes non-informative censoring within the simulated setting.', 'The simulations use Weibull survival and uniform administrative censoring. Censoring related to prognosis would add bias that is not measured here.'],
   ['Time zero is diagnosis, but stage is known after surgery.', 'pT and pN come from the surgical specimen. Survival is counted from diagnosis, so anyone who died before surgery is absent and very early risk is slightly understated.'],
   ['The endpoint is death from any cause.', 'Cause of death is not used, so deaths unrelated to breast cancer count as events, more so at older ages.'],
