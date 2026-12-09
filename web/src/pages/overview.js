@@ -1,6 +1,7 @@
 import { h, fmt } from '../lib/dom.js';
 import { section, note, table } from '../lib/ui.js';
 import { recordPortfolioResult } from '../lib/portfolio.js';
+import { createRunManifest } from '../lib/manifest.js';
 
 const SITES = [
   ['TCGA-BRCA', 926, 84, 0.51, 30],
@@ -38,6 +39,7 @@ export async function render(root) {
     id:'overview-study',route:'overview',title:'Held-out multi-cohort study evidence',
     summary:{cohorts:6,patients_analysed:2811,deaths_observed:1175,profiles_checked_against_model_rules:24624,evidence_type:'retrospective multi-cohort evaluation'},
     metrics:{pooled_uno_c:0.693,pooled_uno_ci_lower:0.654,pooled_uno_ci_upper:0.731,site_prediction_interval_lower:0.621,site_prediction_interval_upper:0.764,observed_expected_min:0.51,observed_expected_max:1.60},
+    run_manifest:createRunManifest({route:'overview',engine:'bundled retrospective cohort overview',sourceKind:'repository-held-out cohort results',sourceRows:2811,modelIdentifier:'GDC Lens clinical Cox model',configuration:{cohorts:6,endpoint:'all-cause overall survival',validation:'leave-one-cohort-out'}}),
     notes:['Retrospective evidence only; it does not establish prospective clinical performance or clinical benefit.'],
   });
   const siteTable = table(
