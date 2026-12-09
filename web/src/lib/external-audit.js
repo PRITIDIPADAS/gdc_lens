@@ -91,11 +91,16 @@ export function calibrationBins(rows, cfg, binCount = 5) {
     const known = chunk.filter(x => (x.event === 1 && x.time <= cfg.horizon) || x.time > cfg.horizon).length;
     const events = chunk.filter(x => x.event === 1 && x.time <= cfg.horizon).length;
     const earlyCensored = chunk.length - known;
-    const observed = 1 - km(time, event).at(cfg.horizon);
+    const survival = km(time, event);
+    const observed = 1 - survival.at(cfg.horizon);
+    const seObserved = Math.sqrt(Math.max(0, survival.variance(cfg.horizon)));
+    const observedLo = Math.max(0, observed - 1.96 * seObserved);
+    const observedHi = Math.min(1, observed + 1.96 * seObserved);
     const predicted = risk.reduce((a, x) => a + x, 0) / risk.length;
     out.push({
       bin: b + 1, n: chunk.length, events, known_horizon: known, early_censored: earlyCensored,
-      mean_predicted: predicted, observed_km: observed, calibration_gap: predicted - observed,
+      mean_predicted: predicted, observed_km: observed, observed_km_lo: observedLo, observed_km_hi: observedHi,
+      observed_km_se: seObserved, calibration_gap: predicted - observed,
       risk_min: risk[0], risk_max: risk[risk.length - 1],
     });
   }
