@@ -196,6 +196,26 @@ await test('every page loads with one heading and no errors', async page => {
   }
 });
 
+await test('Predictor results index exposes every result section and preserves the live profile', async page => {
+  await go(page, 'predict');
+  const nav = page.getByRole('navigation', { name: 'Predictor results' });
+  assert.equal(await nav.getByRole('button').count(), 8);
+  const targets = ['predict-profile-evidence','predict-risk-estimate','predict-evidence-indicators','predict-feature-contributions','predict-profile-comparison','predict-one-variable-scenarios','predict-survival-curve','predict-risk-threshold'];
+  for (const id of targets) assert.equal(await page.locator('#' + id).count(), 1, id + ' target exists');
+  await page.locator('#age-num').fill('67');
+  await page.locator('#age-num').dispatchEvent('change');
+  const routeBefore = await page.evaluate(() => location.hash);
+  await nav.getByRole('button', { name: 'Feature contributions' }).click();
+  await page.waitForFunction(() => {
+    const el = document.getElementById('predict-feature-contributions');
+    if (!el) return false;
+    const rect = el.getBoundingClientRect();
+    return rect.top >= 0 && rect.top < 110;
+  }, null, { timeout: 8000 });
+  assert.equal(await page.evaluate(() => location.hash), routeBefore, 'result navigation preserves the current profile address');
+  assert.equal(await page.inputValue('#age-num'), '67', 'result navigation keeps current inputs intact');
+});
+
 await test('predict: inputs update the estimate and the address', async page => {
   await go(page, 'predict');
   await page.waitForSelector('.evidence-summary');
