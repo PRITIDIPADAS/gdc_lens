@@ -83,7 +83,7 @@ These are research-validity requirements, not interface restrictions to remove.
 - Deterministic synthetic transport stress testing with baseline, censoring, hazard, case-mix, centre, informative-censoring and missingness scenarios.
 - Versioned JSON/HTML/CSV report studio with input fingerprint, Git commit metadata when supplied by CI, analysis configuration and software/runtime provenance.
 - One-variable-at-a-time Predictor scenarios, tested against the canonical model implementation.
-- Warm editorial visual system; static header; no sticky chart/table/composer layers; responsive nine-route navigation; restrained panels and typography.
+- Warm editorial visual system; static header; no sticky chart/table/composer layers; responsive nine-route navigation with a balanced 3×3 phone layout; Research Lab jump access to every analysis and report destination; restrained panels and typography.
 - Playwright smoke tests for the Overview and the end-to-end Research Lab workflow, alongside Node tests for the new statistical utilities.
 
 ### Remaining research/product work — not claimed as completed
