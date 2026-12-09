@@ -149,6 +149,89 @@ function clusterCI(rows, cfg, tau, reps = 120, minClusters = 8, seed = 20261209)
   };
 }
 
+function subgroupDecisionCurve(rows, cfg) {
+  const time = rows.map(row => number(row, cfg.timeCol));
+  const event = rows.map(row => number(row, cfg.eventCol));
+  const risk = rows.map(row => number(row, cfg.riskCol));
+  const thresholds = [0.05, 0.10, 0.15, 0.20, 0.25, 0.30];
+  return thresholds.map(threshold => {
+    const result = survivalNetBenefit(time, event, risk, cfg.horizon, threshold);
+    return {
+      threshold,
+      net_benefit_model: result.model,
+      net_benefit_treat_all: result.all,
+      net_benefit_treat_none: 0,
+    };
+  });
+}
+
+const CONTRAST_METRICS = ['brier', 'observed_expected_ratio', 'calibration_gap', 'net_benefit'];
+
+function bootstrapSubgroupContrast(allRows, cfg, column, targetValue, referenceValue, targetTau, referenceTau, reps, minClusters, seed, observed) {
+  const ids = [...new Set(allRows.map(row => String(row[cfg.clusterCol])))];
+  if (ids.length < minClusters) return { status:'TOO_FEW_CENTRES_FOR_INTERVAL', n_clusters:ids.length, intervals_95:{}, p_values:{} };
+  if (!Number.isInteger(reps) || reps < 50) return { status:'BOOTSTRAP_REPLICATE_BUDGET_TOO_SMALL', n_clusters:ids.length, intervals_95:{}, p_values:{} };
+  let state = seed >>> 0;
+  const random = () => { state = (Math.imul(state,1664525)+1013904223)>>>0; return state/4294967296; };
+  const byCentre = new Map(ids.map(id => [id, allRows.filter(row => String(row[cfg.clusterCol]) === id)]));
+  const draws = Object.fromEntries(CONTRAST_METRICS.map(metric => [metric, []]));
+  for (let b = 0; b < reps; b++) {
+    const sample = [];
+    for (let i = 0; i < ids.length; i++) sample.push(...byCentre.get(ids[Math.floor(random()*ids.length)]));
+    const targetRows = sample.filter(row => String(row[column]) === targetValue);
+    const referenceRows = sample.filter(row => String(row[column]) === referenceValue);
+    if (targetRows.length < 2 || referenceRows.length < 2) continue;
+    try {
+      const target = metricValues(targetRows, cfg, targetTau);
+      const reference = metricValues(referenceRows, cfg, referenceTau);
+      for (const metric of CONTRAST_METRICS) {
+        const difference = target[metric] - reference[metric];
+        if (Number.isFinite(difference)) draws[metric].push(difference);
+      }
+    } catch {}
+  }
+  const intervals = {}, pValues = {};
+  for (const metric of CONTRAST_METRICS) {
+    const values = draws[metric];
+    if (values.length < Math.max(50,Math.floor(.8*reps))) {
+      intervals[metric] = null;
+      pValues[metric] = null;
+      continue;
+    }
+    const sorted = values.slice().sort((a,b)=>a-b);
+    intervals[metric] = {
+      lower: sorted[Math.floor((sorted.length-1)*.025)],
+      upper: sorted[Math.floor((sorted.length-1)*.975)],
+      valid_replicates: values.length,
+      interval_type: 'nominal percentile 95% bootstrap interval',
+    };
+    const estimate = observed[metric];
+    const exceed = values.filter(value => Math.abs(value-estimate) >= Math.abs(estimate)).length;
+    pValues[metric] = (exceed+1)/(values.length+1);
+  }
+  return {
+    status: Object.values(intervals).some(Boolean) ? 'COMPLETED' : 'BOOTSTRAP_UNSTABLE',
+    n_clusters: ids.length,
+    valid_replicates: Math.min(...Object.values(draws).map(values=>values.length)),
+    intervals_95: intervals,
+    bootstrap_p_values: pValues,
+  };
+}
+
+function applyHolmAdjustment(contrasts) {
+  for (const metric of CONTRAST_METRICS) {
+    const family = contrasts.map((item,index)=>({item,index,p:item.bootstrap_p_values?.[metric]}))
+      .filter(entry=>Number.isFinite(entry.p)).sort((a,b)=>a.p-b.p);
+    let running = 0;
+    family.forEach((entry,rank)=>{
+      const adjusted = Math.min(1,(family.length-rank)*entry.p);
+      running = Math.max(running,adjusted);
+      entry.item.holm_adjusted_p_values ??= {};
+      entry.item.holm_adjusted_p_values[metric] = running;
+    });
+  }
+}
+
 function subgroupSpecs(columns) {
   const specs = columns.map(c => [c]);
   for (let i = 0; i < columns.length; i++) {
@@ -245,6 +328,7 @@ export function auditSurvivalSubgroups(rows, cfg) {
         status: 'METRICS_AVAILABLE',
         tau_months: tau,
         metrics,
+        decision_curve: subgroupDecisionCurve(groupRows, cfg),
         calibration_bins: groupRows.length >= 2 ? calibrationBins(groupRows, cfg, Math.min(cfg.calibrationBins || 5, groupRows.length)) : [],
         cluster_bootstrap: clusterBootstrap,
       });
@@ -265,6 +349,47 @@ export function auditSurvivalSubgroups(rows, cfg) {
         };
   }
 
+  // Compare category levels only within the same selected variable. The most prevalent
+  // level is the deterministic reference; intersections remain descriptive to avoid
+  // comparing unlike group definitions. Holm adjustment controls the family-wise error
+  // rate across all available contrasts for each reported metric.
+  const withinAttributeContrasts = [];
+  if ((cfg.bootstrapReplicates || 120) >= 50) {
+    for (let c = 0; c < groupCols.length; c++) {
+      const column = groupCols[c];
+      const levels = records.filter(record => record.status === 'METRICS_AVAILABLE' && record.columns.length === 1 && record.columns[0] === column)
+        .sort((a,b)=>b.n-a.n || a.values[0].localeCompare(b.values[0]));
+      if (levels.length < 2) continue;
+      const reference = levels[0];
+      const referenceRows = rows.filter(row => String(row[column]) === reference.values[0]);
+      for (const target of levels.slice(1)) {
+        const targetRows = rows.filter(row => String(row[column]) === target.values[0]);
+        const observed = Object.fromEntries(CONTRAST_METRICS.map(metric => [metric,target.metrics[metric]-reference.metrics[metric]]));
+        const inference = bootstrapSubgroupContrast(
+          rows,cfg,column,target.values[0],reference.values[0],
+          target.tau_months,reference.tau_months,
+          cfg.bootstrapReplicates || 120,cfg.minClusters || 8,
+          (cfg.seed || 20261209) + 7919 + withinAttributeContrasts.length * 101,
+          observed,
+        );
+        withinAttributeContrasts.push({
+          variable:column,
+          comparison:target.values[0]+' vs '+reference.values[0],
+          target_group:target.group,
+          reference_group:reference.group,
+          target_n:target.n,
+          reference_n:reference.n,
+          reference_rule:'largest observed category within this variable',
+          differences:observed,
+          inference,
+          bootstrap_p_values:inference.bootstrap_p_values || {},
+          intervals_95:inference.intervals_95 || {},
+        });
+      }
+    }
+  }
+  applyHolmAdjustment(withinAttributeContrasts);
+
   return {
     audit_type: 'ipcw_survival_subgroup_fairness',
     horizon_months: cfg.horizon,
@@ -276,11 +401,16 @@ export function auditSurvivalSubgroups(rows, cfg) {
     summary,
     groups: records,
     descriptive_disparities: disparities,
+    within_attribute_contrasts: withinAttributeContrasts,
+    decision_curve_method: 'Kaplan-Meier fixed-horizon net benefit; assumes independent censoring within the evaluated subgroup.',
     methodology: {
       censoring: 'Censored before the horizon is not a non-event; IPCW requires independent censoring within subgroup.',
       cluster_uncertainty: 'Whole-centre bootstrap; confidence intervals are calculated only when the minimum independent-centre count is met.',
       held_out_validation: 'The held-out-centre declaration is supplied by the operator and is not independently verified.',
       interpretation: 'Subgroup metrics are descriptive evaluation evidence, not a certification or clinical decision.',
+      disparity_reference: 'Within each selected single variable, the largest observed category is used as the deterministic reference. Intersections are not mixed into these category contrasts.',
+      multiplicity: 'Holm family-wise adjustment is applied separately to each metric across available within-variable contrasts. Bootstrap percentile intervals remain nominal 95% intervals and are not simultaneous intervals.',
+      decision_curves: 'Group-level Kaplan-Meier fixed-horizon net benefit is evaluated over a pre-specified threshold grid; interpretation requires the stated independent-censoring assumption.',
     },
   };
 }
