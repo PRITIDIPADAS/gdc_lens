@@ -28,7 +28,7 @@ export async function render(root) {
   const output=h('div',{id:'research-output',class:'stack','aria-live':'polite'});
   const file=h('input',{id:'research-file',type:'file',accept:'.csv,text/csv'});
   const status=h('p',{id:'research-file-status',class:'small ink2',role:'status',text:'Choose a de-identified CSV. The file stays in this browser tab.'});
-  const controls=h('div',{class:'panel stack'},
+  const controls=h('div',{id:'research-intake',class:'panel stack'},
     h('h2',{text:'Load a research CSV'}),
     h('label',{class:'field'},h('span',{text:'De-identified patient-level CSV'}),file),
     status,
@@ -53,14 +53,14 @@ export async function render(root) {
     h('p',{class:'small ink2',text:'Patient-level files are processed locally and are not uploaded. There is no application-defined file-size ceiling; available browser/device memory still applies. Use governed, de-identified data. Preflight blocks ambiguous required columns, time units and invalid event coding instead of silently guessing.'})
   );
 
-  const runActions=h('div',{class:'panel stack'},
+  const runActions=h('div',{id:'research-analyses',class:'panel stack'},
     h('h2',{text:'Research analyses'}),
     h('div',{class:'grid2'},
-      h('div',{class:'stack'},h('b',{text:'Competing risks'}),h('p',{class:'small ink2',text:'Aalen–Johansen cumulative incidence. Competing causes remain events, not censoring.'}),h('button',{class:'btn',type:'button',text:'Calculate cumulative incidence',onclick:runCompeting})),
-      h('div',{class:'stack'},h('b',{text:'Cause-specific Cox models'}),h('p',{class:'small ink2',text:'Fit a separate cause-specific hazard model for each event cause. Competing causes are censored at their event time; categorical predictors must be one-hot encoded.'}),h('button',{class:'btn',type:'button',text:'Fit cause-specific Cox models',onclick:runCauseSpecific})),
-      h('div',{class:'stack'},h('b',{text:'Censoring-aware conformal lower bounds'}),h('p',{class:'small ink2',text:'Focused general-right-censoring calibration. Requires out-of-sample observation propensities and candidate bounds from a separately trained survival model.'}),h('button',{class:'btn',type:'button',text:'Calibrate survival lower bounds',onclick:runConformal})),
-      h('div',{class:'stack'},h('b',{text:'Subgroup threshold fairness'}),h('p',{class:'small ink2',text:'IPCW sensitivity, specificity, PPV, NPV, net benefit and cluster-resampled intervals.'}),h('button',{class:'btn',type:'button',text:'Run subgroup fairness audit',onclick:runFairness})),
-      h('div',{class:'stack'},h('b',{text:'Deterministic transport stress lab'}),h('p',{class:'small ink2',text:'Known-truth synthetic stress scenarios for censoring, case mix, baseline hazard, centre effects, informative censoring and missingness.'}),h('div',{class:'grid2'},field('Simulation N','r-stress-n','600','number'),field('Replicates','r-stress-reps','30','number'),field('Seed','r-stress-seed','20261210','number')),h('button',{class:'btn',type:'button',text:'Run deterministic stress test',onclick:runStress}))),
+      h('div',{id:'research-action-competing',class:'research-action stack'},h('b',{text:'Competing risks'}),h('p',{class:'small ink2',text:'Aalen–Johansen cumulative incidence. Competing causes remain events, not censoring.'}),h('button',{class:'btn',type:'button',text:'Calculate cumulative incidence',onclick:runCompeting})),
+      h('div',{id:'research-action-cox',class:'research-action stack'},h('b',{text:'Cause-specific Cox models'}),h('p',{class:'small ink2',text:'Fit a separate cause-specific hazard model for each event cause. Competing causes are censored at their event time; categorical predictors must be one-hot encoded.'}),h('button',{class:'btn',type:'button',text:'Fit cause-specific Cox models',onclick:runCauseSpecific})),
+      h('div',{id:'research-action-conformal',class:'research-action stack'},h('b',{text:'Censoring-aware conformal lower bounds'}),h('p',{class:'small ink2',text:'Focused general-right-censoring calibration. Requires out-of-sample observation propensities and candidate bounds from a separately trained survival model.'}),h('button',{class:'btn',type:'button',text:'Calibrate survival lower bounds',onclick:runConformal})),
+      h('div',{id:'research-action-fairness',class:'research-action stack'},h('b',{text:'Subgroup threshold fairness'}),h('p',{class:'small ink2',text:'IPCW sensitivity, specificity, PPV, NPV, net benefit and cluster-resampled intervals.'}),h('button',{class:'btn',type:'button',text:'Run subgroup fairness audit',onclick:runFairness})),
+      h('div',{id:'research-action-stress',class:'research-action stack'},h('b',{text:'Deterministic transport stress lab'}),h('p',{class:'small ink2',text:'Known-truth synthetic stress scenarios for censoring, case mix, baseline hazard, centre effects, informative censoring and missingness.'}),h('div',{class:'grid2'},field('Simulation N','r-stress-n','600','number'),field('Replicates','r-stress-reps','30','number'),field('Seed','r-stress-seed','20261210','number')),h('button',{class:'btn',type:'button',text:'Run deterministic stress test',onclick:runStress}))),
     note('Synthetic stress results are software and method checks. They are not patient evidence, external validation or a substitute for prospective study. Missing subgroup values are retained as a separate Missing / not reported category during threshold fairness analysis.')
   );
 
@@ -73,7 +73,7 @@ export async function render(root) {
     portfolioSummary.append(table(['Section','Source page','Recorded'],entries.map(item=>[item.title,item.route,new Date(item.recorded_at).toLocaleString()]),{caption:'Saved cross-page report sections',left:[0]}));
   }
   function currentPortfolioReport(){return buildPortfolioReport({appVersion:RUN_MANIFEST_BUILD.appVersion,gitCommit:RUN_MANIFEST_BUILD.gitCommit});}
-  const portfolioPanel=h('div',{class:'panel stack'},
+  const portfolioPanel=h('div',{id:'research-portfolio',class:'panel stack'},
     h('h2',{text:'Cross-page research report'}),
     h('p',{class:'small ink2',text:'Combine completed aggregate evidence from the Overview, Evidence, Hospital, Fairness and Research Lab pages. The report lives in this browser tab session; it does not retain uploaded source files or patient-level rows. Predictor profiles are intentionally not persisted.'}),
     portfolioSummary,
@@ -86,7 +86,7 @@ export async function render(root) {
     h('p',{class:'small muted',text:'The report also lists evidence gates that software cannot complete: temporal validation, prospective multi-centre validation and independent clinical/statistical review.'}));
   paintPortfolio();
 
-  const reportPanel=h('div',{class:'panel stack'},
+  const reportPanel=h('div',{id:'research-report-studio',class:'panel stack'},
     h('h2',{text:'Reproducible report studio'}),
     h('p',{class:'small ink2',text:'Exports include the schema, dataset SHA-256, model identifier/checksum when provided, analysis settings, software information and result summaries. Raw rows and patient identifiers are never embedded.'}),
     field('Model identifier / version','r-model-id','GDC-Lens-research-model-v2'),
@@ -99,10 +99,25 @@ export async function render(root) {
     h('p',{class:'small muted',text:'A file hash is a reproducibility fingerprint, not anonymisation or proof of source authenticity.'})
   );
 
+  const jump=(label,id)=>h('button',{class:'research-jump-link',type:'button',text:label,onclick:()=>{
+    const target=document.getElementById(id);
+    if(target)target.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+  }});
+  const quickAccess=h('div',{class:'research-quick-access'},
+    h('span',{text:'Jump directly to'}),
+    h('nav',{class:'research-jump','aria-label':'Research Lab quick access'},
+      jump('Data preflight','research-intake'),
+      jump('Competing risks','research-action-competing'),
+      jump('Cause-specific Cox','research-action-cox'),
+      jump('Survival bounds','research-action-conformal'),
+      jump('Subgroup audit','research-action-fairness'),
+      jump('Transport stress','research-action-stress'),
+      jump('Report exports','research-report-studio'),
+      jump('Cross-page report','research-portfolio')));
   const head=h('div',{class:'wrap'},
     h('div',{class:'page-head'},h('h1',{text:'Research and report studio'}),
       h('p',{class:'lede',text:'Guided data preflight, reproducible evidence, competing-risk analysis, censoring-aware survival uncertainty, subgroup fairness and deterministic transport stress testing.'})),
-    h('div',{class:'stack'},controls,runActions,reportPanel,portfolioPanel,output));
+    h('div',{class:'stack'},quickAccess,controls,runActions,reportPanel,portfolioPanel,output));
   root.append(head);
 
   file.addEventListener('change',async()=>{
