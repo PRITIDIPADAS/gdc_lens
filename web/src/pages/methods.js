@@ -107,7 +107,7 @@ const LIMITS = [
   ['Unknown receptor values are modelled explicitly.', 'Each receptor has an unknown category in the fitted model; the Predict page displays how changing an unknown result would change the model output.'],
   ['The exhaustive audit checks model behaviour.', 'All input profiles are evaluated against monotonicity, horizon ordering, probability bounds and reference-profile hazard-ratio criteria.'],
   ['Passport verdicts did not locate calibration failures.', 'A permutation test found no link between a profile\'s verdict and whether the model was calibrated for it at a held-out site (H4 not supported).'],
-  ['The label audit assumes uninformative censoring.', 'The simulations use Weibull survival and uniform administrative censoring. Censoring related to prognosis would add bias that is not measured here.'],
+  ['The label audit assumes non-informative censoring within the simulated setting.', 'The simulations use Weibull survival and uniform administrative censoring. Censoring related to prognosis would add bias that is not measured here.'],
   ['Time zero is diagnosis, but stage is known after surgery.', 'pT and pN come from the surgical specimen. Survival is counted from diagnosis, so anyone who died before surgery is absent and very early risk is slightly understated.'],
   ['The endpoint is death from any cause.', 'Cause of death is not used, so deaths unrelated to breast cancer count as events, more so at older ages.'],
   ['The public cohorts represent historical treatment eras.', 'The Hospital page provides a local evaluation workflow for a centre’s own de-identified follow-up data. A recent prospective cohort remains a separate validation requirement.'],
