@@ -544,7 +544,7 @@ a:hover { color: var(--hema); }
   border-color: var(--rule-2);
   font-weight: 600;
   box-shadow: none;
-  transition: background-color .12s ease, border-color .12s ease, color .12s ease;
+  transition: none;
 }
 .btn.primary {
   background: var(--eosin);
@@ -555,7 +555,7 @@ a:hover { color: var(--hema); }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .btn.primary { color: #251610; }
 }
-.btn.primary:hover { filter: none; background: color-mix(in srgb, var(--eosin) 88%, var(--ink)); }
+.btn.primary:hover { filter: none; background: var(--eosin); }
 .btn.quiet { color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; }
 .quiet:not(.btn) { color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; }
 .quiet:hover { color: var(--ink); }
