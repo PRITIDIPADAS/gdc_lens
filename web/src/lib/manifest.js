@@ -28,9 +28,12 @@ function safeConfig(value, depth = 0) {
   return null;
 }
 
-export async function sha256Text(text) {
+export async function sha256Text(input) {
   if (!globalThis.crypto?.subtle) return null;
-  const bytes = new TextEncoder().encode(String(text));
+  const bytes = typeof input === 'string' ? new TextEncoder().encode(input)
+    : input instanceof ArrayBuffer ? new Uint8Array(input)
+    : ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+    : new TextEncoder().encode(String(input));
   const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
   return [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2,'0')).join('');
 }
