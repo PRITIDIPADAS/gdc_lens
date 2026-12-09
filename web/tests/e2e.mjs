@@ -111,6 +111,9 @@ await test('cross-page portfolio report collects aggregate Overview and Evidence
   assert.equal(report.privacy.patient_level_rows_exported, false);
   assert.ok(report.results.some(x => x.route === 'overview'));
   assert.ok(report.results.some(x => x.route === 'evidence'));
+  assert.equal(report.run_manifest_schema,'gdclens.run_manifest.v1');
+  assert.equal(report.manifest_coverage.sections_with_manifest,2);
+  assert.ok(report.results.every(x=>x.run_manifest?.schema==='gdclens.run_manifest.v1'));
   assert.ok(!body.includes('patient_id'));
   assert.ok(!body.includes('profile_inputs'));
 });
@@ -189,6 +192,42 @@ await test('predict: inputs update the estimate and the address', async page => 
   assert.ok(await risk(), 'an estimate or a withheld notice is shown');
 });
 
+await test('predict: two-profile comparison and explicit explanation export', async page => {
+  await go(page, 'predict');
+  await page.getByRole('button', { name: 'Save current as profile A' }).click();
+  await page.fill('#age-num', '70');
+  await page.dispatchEvent('#age-num', 'change');
+  await page.getByRole('button', { name: 'Save current as profile B' }).click();
+  const comparison = page.locator('.profile-comparison');
+  assert.ok((await comparison.innerText()).includes('Profile A: Age 58'));
+  assert.ok((await comparison.innerText()).includes('Profile B: Age 70'));
+  assert.ok(await comparison.locator('table tbody tr').count() >= 4);
+  const [explanationDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download explanation sheet (CSV)' }).click(),
+  ]);
+  assert.equal(explanationDownload.suggestedFilename(), 'gdc_lens_profile_explanation.csv');
+  const explanation = fs.readFileSync(await explanationDownload.path(), 'utf8');
+  assert.ok(explanation.includes('age_years'));
+  assert.ok(explanation.includes('feature contribution'));
+  assert.ok(explanation.includes('58'));
+  await page.getByRole('button', { name: 'Add aggregate profile explanation to this tab report' }).click();
+  await go(page, 'research');
+  const summary = page.locator('#portfolio-summary');
+  await summary.getByText('User-selected aggregate profile explanation').waitFor();
+  const [portfolioDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download portfolio JSON' }).click(),
+  ]);
+  const report = JSON.parse(fs.readFileSync(await portfolioDownload.path(), 'utf8'));
+  const predictor = report.results.find(item => item.id === 'predictor-profile');
+  assert.ok(predictor);
+  assert.equal(predictor.summary.patient_input_values_saved, false);
+  assert.equal(predictor.run_manifest.schema, 'gdclens.run_manifest.v1');
+  assert.ok(!JSON.stringify(predictor).includes('"age":58'));
+  assert.ok(!JSON.stringify(predictor).includes('"age":70'));
+});
+
 await test('predict: keyboard moves a segmented control and a figure has a table view', async page => {
   await go(page, 'predict');
   await radio(page, 'Lymph nodes', 0).focus();
@@ -235,6 +274,8 @@ await test('hospital: example file, report and predictions download', async page
   assert.equal(d1.suggestedFilename(), 'gdc_lens_local_check.md');
   const text = fs.readFileSync(await d1.path(), 'utf8');
   assert.match(text, /Research use only/); assert.match(text, /Uno C/i);
+  assert.match(text, /Reproducibility manifest/);
+  assert.match(text, /gdclens.run_manifest.v1/);
   const [d2] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Download predictions (CSV)")')]);
   assert.equal(d2.suggestedFilename(), 'gdc_lens_predictions.csv');
   const lines = fs.readFileSync(await d2.path(), 'utf8').trim().split('\n');
@@ -292,6 +333,8 @@ await test('external fairness: synthetic predictions render intersectional calib
   assert.equal(download.suggestedFilename(), 'gdc_lens_external_audit.json');
   const report = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
   assert.equal(report.report.audit_type, 'ipcw_survival_subgroup_fairness');
+  assert.equal(report.manifest.run_manifest.schema,'gdclens.run_manifest.v1');
+  assert.equal(report.manifest.run_manifest.privacy.patient_level_rows_exported,false);
   assert.ok(report.report.group_columns.includes('ER'));
   assert.ok(report.report.group_columns.includes('age_band'));
   assert.ok(report.report.groups.some(g => g.columns.length === 2), 'pairwise subgroup intersection calculated');
@@ -355,6 +398,7 @@ await test('research lab: local preflight, survival methods, fairness, stress an
   const report=JSON.parse(fs.readFileSync(jsonPath,'utf8'));
   assert.equal(report.schema,'gdclens.research_report.v3');
   assert.ok(report.cause_specific_cox.results.length>=2);
+  assert.equal(report.provenance.run_manifest.schema,'gdclens.run_manifest.v1');
   assert.ok(report.provenance.input.sha256);
   assert.ok(report.provenance.model.bundled_reference.sha256);
   assert.equal(report.provenance.model.audited_model_artifact_sha256,null);
