@@ -75,7 +75,8 @@ test('subgroup precision planner applies worst-case binomial margins and cluster
   assert.equal(plan.required_nonevents,Math.ceil(385*1.49));
   assert.ok(plan.groups.length>=2);
   assert.ok(plan.groups.every(group=>group.additional_patients===null||group.additional_patients>=0));
-  assert.ok(plan.groups.some(group=>group.projected_centres>0));
+  assert.equal(plan.minimum_independent_centres,8);
+  assert.ok(plan.groups.every(group=>group.projected_centres===null||group.projected_centres>=8));
   assert.ok(plan.interpretation.some(message=>message.includes('not a power calculation')));
 });
 
@@ -84,4 +85,5 @@ test('subgroup precision planner validates design assumptions',()=>{
   assert.throws(()=>approximateSubgroupPrecisionPlan(report,{targetHalfWidth:0}),/half-width/);
   assert.throws(()=>approximateSubgroupPrecisionPlan(report,{intraclusterCorrelation:1}),/ICC/);
   assert.throws(()=>approximateSubgroupPrecisionPlan(report,{meanClusterSize:0}),/cluster size/);
+  assert.throws(()=>approximateSubgroupPrecisionPlan(report,{minimumCentres:1}),/independent centres/);
 });
