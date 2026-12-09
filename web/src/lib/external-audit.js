@@ -420,6 +420,7 @@ export function approximateSubgroupPrecisionPlan(report, {
   targetHalfWidth = .05,
   intraclusterCorrelation = .01,
   meanClusterSize = 50,
+  minimumCentres = 8,
   confidenceLevel = .95,
 } = {}) {
   if (!(Number.isFinite(targetHalfWidth) && targetHalfWidth > 0 && targetHalfWidth < .5)) {
@@ -430,6 +431,9 @@ export function approximateSubgroupPrecisionPlan(report, {
   }
   if (!(Number.isFinite(meanClusterSize) && meanClusterSize >= 1)) {
     throw new Error('Mean cluster size must be at least one.');
+  }
+  if (!Number.isInteger(minimumCentres) || minimumCentres < 2) {
+    throw new Error('Minimum independent centres must be a whole number of at least two.');
   }
   if (!(confidenceLevel > 0 && confidenceLevel < 1)) throw new Error('Confidence level must be between 0 and 1.');
   const alpha = 1-confidenceLevel;
@@ -455,8 +459,8 @@ export function approximateSubgroupPrecisionPlan(report, {
       };
     }
     const projectedKnown = Math.ceil(Math.max(requiredEvents/eventFraction,requiredNonevents/noneventFraction));
-    const projectedTotal = Math.ceil(projectedKnown/knownFraction);
-    const projectedCentres = Math.ceil(projectedTotal/meanClusterSize);
+    const projectedTotal = Math.ceil(Math.max(projectedKnown/knownFraction,minimumCentres*meanClusterSize));
+    const projectedCentres = Math.max(minimumCentres,Math.ceil(projectedTotal/meanClusterSize));
     return {
       group:group.group,
       status:'APPROXIMATE_BINOMIAL_PRECISION_REFERENCE',
@@ -481,6 +485,7 @@ export function approximateSubgroupPrecisionPlan(report, {
     required_nonevents:requiredNonevents,
     intracluster_correlation:intraclusterCorrelation,
     assumed_mean_cluster_size:meanClusterSize,
+    minimum_independent_centres:minimumCentres,
     design_effect:designEffect,
     groups,
     interpretation:[
