@@ -1,0 +1,106 @@
+const STORAGE_KEY = 'gdclens.portfolio.v1';
+let memoryResults = [];
+
+function cleanValue(value, depth = 0) {
+  if (depth > 4) return null;
+  if (value == null || typeof value === 'boolean') return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string') return value.slice(0, 500);
+  if (Array.isArray(value)) return value.slice(0, 30).map(item => cleanValue(item, depth + 1));
+  if (typeof value === 'object') {
+    const output = {};
+    for (const [key, child] of Object.entries(value)) {
+      if (/patient_id|subject_id|direct_identifier|email|phone|address|birth|mrn|passport|national_id|raw|records|rows|patient_list|predictions_csv|source_file|file_name|uploaded_file/i.test(key)) continue;
+      const safe = cleanValue(child, depth + 1);
+      if (safe !== undefined) output[key] = safe;
+    }
+    return output;
+  }
+  return undefined;
+}
+
+function readStored() {
+  try {
+    const parsed = JSON.parse(globalThis.sessionStorage?.getItem(STORAGE_KEY) || 'null');
+    if (Array.isArray(parsed)) memoryResults = parsed;
+  } catch {}
+  return memoryResults;
+}
+function writeStored() {
+  try { globalThis.sessionStorage?.setItem(STORAGE_KEY, JSON.stringify(memoryResults)); } catch {}
+}
+
+export function recordPortfolioResult(entry) {
+  if (!entry || !entry.id || !entry.route || !entry.title) throw new Error('A report entry needs an id, route and title.');
+  readStored();
+  const result = cleanValue({
+    id: entry.id,
+    route: entry.route,
+    title: entry.title,
+    recorded_at: entry.recorded_at || new Date().toISOString(),
+    summary: entry.summary || {},
+    metrics: entry.metrics || {},
+    notes: entry.notes || [],
+    evidence_type: entry.evidence_type || 'locally generated analysis',
+  });
+  memoryResults = memoryResults.filter(item => item.id !== result.id);
+  memoryResults.push(result);
+  memoryResults = memoryResults.slice(-20);
+  writeStored();
+  return result;
+}
+
+export function getPortfolioResults() {
+  return readStored().map(item => cleanValue(item));
+}
+
+export function clearPortfolioResults() {
+  memoryResults = [];
+  try { globalThis.sessionStorage?.removeItem(STORAGE_KEY); } catch {}
+}
+
+export function buildPortfolioReport({ appVersion = '1.1.0', gitCommit = null } = {}) {
+  const results = getPortfolioResults();
+  return {
+    schema: 'gdclens.portfolio_report.v1',
+    product: 'GDC Lens',
+    generated_at: new Date().toISOString(),
+    software: { app_version: appVersion, git_commit: gitCommit },
+    included_sections: results.map(item => ({ id: item.id, route: item.route, title: item.title, recorded_at: item.recorded_at })),
+    results,
+    evidence_gaps: [
+      'Retrospective analyses do not establish prospective clinical performance or clinical utility.',
+      'Temporal validation requires a frozen model and a genuinely later cohort with predictor-availability timestamps.',
+      'Independent clinical and statistical review is not replaced by software tests.',
+      'Synthetic stress scenarios are method checks, not external patient evidence.',
+    ],
+    privacy: {
+      storage_scope: 'current browser tab session only',
+      patient_level_rows_exported: false,
+      direct_identifier_values_exported: false,
+      source_patient_files_embedded: false,
+    },
+  };
+}
+
+const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+export function portfolioReportHtml(report) {
+  const sections = report.results.map(item => {
+    const fields = Object.entries(item.summary || {}).concat(Object.entries(item.metrics || {}))
+      .map(([key,value]) => '<tr><th>' + esc(key.replaceAll('_',' ')) + '</th><td>' + esc(value) + '</td></tr>').join('');
+    const notes = (item.notes || []).map(note => '<li>' + esc(note) + '</li>').join('');
+    return '<section><h2>' + esc(item.title) + '</h2><p>' + esc(item.route) + ' · ' + esc(item.recorded_at) + '</p><table>' + fields + '</table><ul>' + notes + '</ul></section>';
+  }).join('');
+  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GDC Lens portfolio report</title><style>body{font:15px/1.55 system-ui;max-width:960px;margin:40px auto;padding:0 24px;color:#202922}h1,h2{line-height:1.2}section{break-inside:avoid;margin:28px 0}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px;border-bottom:1px solid #d7dcd2}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><h1>GDC Lens cross-page research report</h1><p>Generated ' + esc(report.generated_at) + '</p><p>App version ' + esc(report.software.app_version) + ' · Git commit ' + esc(report.software.git_commit || 'not supplied') + '</p>' + sections + '<h2>Evidence gaps and external gates</h2><ul>' + report.evidence_gaps.map(item => '<li>' + esc(item) + '</li>').join('') + '</ul><p>Patient-level rows and direct identifiers are excluded. Report entries are aggregate summaries from this browser session only.</p></html>';
+}
+
+export function portfolioReportCsv(report) {
+  const rows = [['section','route','recorded_at','field','value']];
+  for (const item of report.results) {
+    for (const [field,value] of Object.entries(item.summary || {}).concat(Object.entries(item.metrics || {}))) {
+      if (value == null || typeof value === 'object') continue;
+      rows.push([item.title,item.route,item.recorded_at,field,value]);
+    }
+  }
+  return rows.map(row => row.map(value => '"' + String(value ?? '').replaceAll('"','""') + '"').join(',')).join('\n');
+}
