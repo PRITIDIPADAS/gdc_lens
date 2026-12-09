@@ -78,6 +78,8 @@ test('risk-bin calibration reports observed KM risk and retains every row',()=>{
   assert.equal(bins.length,5);
   assert.equal(bins.reduce((n,b)=>n+b.n,0),data.length);
   assert.ok(bins.every(b=>Number.isFinite(b.mean_predicted)&&Number.isFinite(b.observed_km)));
+  assert.ok(bins.every(b=>Number.isFinite(b.observed_km_lo)&&Number.isFinite(b.observed_km_hi)));
+  assert.ok(bins.every(b=>b.observed_km_lo<=b.observed_km&&b.observed_km<=b.observed_km_hi));
 });
 
 test('conformal export contains a traceable row-level prediction set per known-status evaluation record',()=>{
