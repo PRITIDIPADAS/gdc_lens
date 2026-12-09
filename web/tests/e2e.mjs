@@ -18,7 +18,7 @@ try { ({ chromium } = require('playwright')); } catch {
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 if (!fs.existsSync(path.join(ROOT, 'index.html'))) { console.error('Build the site first: npm run build'); process.exit(2); }
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.csv': 'text/csv; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.csv': 'text/csv; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   let file = path.join(ROOT, decodeURIComponent(url.pathname));
@@ -71,6 +71,29 @@ const hash = page => page.evaluate(() => decodeURIComponent(location.hash));
 const radio = (page, group, v) => page.locator(`[role=radiogroup][aria-label="${group}"] [data-v="${v}"]`);
 
 const browser = await chromium.launch();
+
+
+await test('installable app shell supports an offline research demo', async (page, context) => {
+  await go(page, 'predict');
+  const manifestPath = await page.locator('link[rel="manifest"]').getAttribute('href');
+  assert.ok(manifestPath, 'web app manifest is linked');
+  const manifestResponse = await page.request.get(new URL(manifestPath, BASE).href);
+  assert.equal(manifestResponse.status(), 200);
+  const manifest = await manifestResponse.json();
+  assert.equal(manifest.name.startsWith('GDC Lens'), true);
+  assert.equal(manifest.display, 'standalone');
+
+  await page.waitForSelector('.evidence-summary');
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await page.reload();
+  await page.waitForSelector('.evidence-summary');
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller));
+  await context.setOffline(true);
+  await page.reload();
+  await page.waitForSelector('.evidence-summary', { timeout: 15000 });
+  assert.equal(await page.locator('.evidence-summary').count(), 1, 'the cached app and prediction view render offline');
+  await context.setOffline(false);
+});
 
 await test('every page loads with one heading and no errors', async page => {
   for (const r of ['predict', 'evidence', 'labels', 'hospital', 'fairness', 'methods']) {

@@ -9,7 +9,9 @@ The Fairness page now includes a fixed-horizon calibration-update laboratory. It
 
 **Product direction:** GDC Lens is a browser-first breast-cancer prognosis transportability and model-assurance workbench. Its strongest differentiator is not another risk calculator. It is the end-to-end chain from multi-cohort evidence, to profile-level explanation, to local validation, to subgroup calibration and reproducible reporting.
 
-This roadmap separates features already implemented on the innovation branch from research work that requires new data, derivations or external validation. A feature is not considered complete because it appears in the interface: it must have a defined estimand, independent tests, a reproducible example and a clear data/assumption statement.
+This roadmap separates features already implemented on the innovation branch from research work that requires new data, derivations or external validation.
+
+The application shell is also installable in supporting browsers and caches same-origin app resources for offline demonstrations after an initial online visit. Live GDC refresh remains network-dependent. A feature is not considered complete because it appears in the interface: it must have a defined estimand, independent tests, a reproducible example and a clear data/assumption statement.
 
 ## 1. Product north star
 

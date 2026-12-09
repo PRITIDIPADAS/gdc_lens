@@ -30,6 +30,32 @@ const isDark = () => {
 function buildChrome() {
   const top = document.getElementById('top');
   const themeBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Switch colour theme' });
+  const installBtn = h('button', { class: 'btn quiet install-btn', type: 'button', text: 'Install app', hidden: true });
+  const connection = h('span', { class: 'connection-state', role: 'status', 'aria-live': 'polite' });
+  const updateConnection = () => {
+    const online = navigator.onLine;
+    clear(connection);
+    connection.append(h('span', { class: 'connection-dot' + (online ? '' : ' is-offline'), 'aria-hidden': 'true' }),
+      online ? 'Online' : 'Offline mode');
+    connection.title = online ? 'The browser reports network connectivity.' : 'Previously opened app pages and data may be available offline.';
+  };
+  updateConnection();
+  addEventListener('online', updateConnection);
+  addEventListener('offline', updateConnection);
+  let installPrompt = null;
+  addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    installPrompt = event;
+    installBtn.hidden = false;
+  });
+  installBtn.addEventListener('click', async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    await installPrompt.userChoice.catch(() => null);
+    installPrompt = null;
+    installBtn.hidden = true;
+  });
+  addEventListener('appinstalled', () => { installPrompt = null; installBtn.hidden = true; });
   const setIcon = () => { clear(themeBtn); themeBtn.append(isDark() ? sun() : moon()); };
   themeBtn.addEventListener('click', () => {
     const next = isDark() ? 'light' : 'dark';
@@ -43,10 +69,12 @@ function buildChrome() {
   top.append(h('div', { class: 'top-in' },
     h('a', { class: 'brand', href: `#/${DEFAULT}`, 'aria-label': `${NAME}, home` }, lens(), h('span', { class: 'brand-word', text: NAME })),
     nav, h('div', { class: 'tools' },
-      h('a', { class: 'btn quiet', href: 'https://github.com/PRITIDIPADAS/gdc_lens', target: '_blank', rel: 'noopener', text: 'Code' }), themeBtn)));
+      h('a', { class: 'btn quiet', href: 'https://github.com/PRITIDIPADAS/gdc_lens', target: '_blank', rel: 'noopener', text: 'Code' }),
+      installBtn, connection, themeBtn)));
   document.getElementById('foot').append(h('div', { class: 'foot-in' },
     h('p', {}, 'Research workspace for model exploration and validation. GDC Lens is not a medical device and does not provide individual-care recommendations.'),
     h('p', {}, 'Data: NCI Genomic Data Commons (TCGA-BRCA, release 46) and METABRIC through cBioPortal. Everything on these pages runs in your browser; nothing you enter is sent anywhere, except the Live GDC page, which reads public cases from the GDC.'),
+    h('p', {}, 'The application shell and previously opened analysis pages can be available offline after one successful online visit. Live GDC refresh requires a connection; uploaded CSV files stay in this browser and are not part of the app cache.'),
     h('p', {}, 'External model subgroup auditing is also performed locally in the browser; supplied predictions are not uploaded.'),
     h('p', {}, 'Code, analysis plan and deviations: ', h('a', { href: 'https://github.com/PRITIDIPADAS/gdc_lens', target: '_blank', rel: 'noopener', text: 'github.com/PRITIDIPADAS/gdc_lens' }), '. MIT licence. Fonts: Inter, Fraunces and JetBrains Mono (SIL Open Font License).')));
 }
@@ -89,6 +117,15 @@ async function show() {
   }
 }
 
+function registerOfflineSupport() {
+  if (!('serviceWorker' in navigator) || !import.meta.env.PROD) return;
+  const scriptUrl = new URL('../service-worker.js', import.meta.url);
+  const scopeUrl = new URL('../', import.meta.url);
+  navigator.serviceWorker.register(scriptUrl, { scope: scopeUrl.pathname, updateViaCache: 'none' })
+    .catch(error => console.info('Offline app support is unavailable in this browser context.', error));
+}
+
 buildChrome();
+registerOfflineSupport();
 addEventListener('hashchange', show);
 show();
