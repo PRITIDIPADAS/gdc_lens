@@ -10,11 +10,11 @@ GDC Lens answers with open data: TCGA-BRCA from the NCI Genomic Data Commons and
 
 | Page | What it does |
 | :--- | :--- |
-| Predict | Risk of death by 3, 5 and 10 years from age, pT, pN, ER, PR and HER2, with an evidence verdict: show, show with caution, or withhold the estimate. |
+| Predict | Risk of death by 3, 5 and 10 years from age, pT, pN, ER, PR and HER2, with the exact model contribution of each feature, a bootstrap-refit range and five profile evidence indicators. |
 | Evidence | Held-out performance at each of the six sites, pooled with a prediction interval, with calibration and decision curves. |
 | Label audit | What treating censored patients as survivors, or dropping them, does to mortality estimates. Includes a simulation that runs in the tab. |
 | Hospital | Load a CSV of a centre's own patients and get the same checks, a local correction, and a report. The file never leaves the browser. An example file is built in. |
-| Fairness | Evaluate an external model's supplied survival-risk predictions by subgroup, with IPCW metrics, support-based abstention, optional split-conformal horizon sets and training-reference density diagnostics. Selected files are processed locally in the browser. |
+| Fairness | Evaluate an external model's supplied survival-risk predictions with pairwise subgroup intersections, IPCW metrics, predicted-versus-observed calibration plots, centre-level uncertainty, row-level split-conformal sets and training-reference density diagnostics. Each run includes a local SHA-256 data fingerprint and configuration manifest. |
 | Live GDC | Re-runs the headline checks on the current GDC records with a model that never saw TCGA. |
 | Methods | The model, the measures, the audit of all 24,624 input profiles (re-derivable in the tab), limits, and published support for the methods. |
 
@@ -26,11 +26,11 @@ Six sites: 2,811 patients, 1,175 deaths. Full tables are in [docs/RESULTS.md](do
 - **The level of risk does not.** Observed over expected 3-year deaths pools to 1.03 but ranges from 0.51 to 1.60 across sites (I-squared 81%, prediction interval 0.40 to 2.66).
 - **Censored is not alive.** In TCGA, where median follow-up is 30 months and 56% of patients have no known 3-year status, counting them as survivors gives 3.8% 3-year mortality against 6.1% by Kaplan-Meier. Dropping them gives 8.6%.
 - **A one-number local correction is not free.** Rescaling the baseline hazard from 100 local patients reduced the 3-year error at 2 of 6 sites and increased it at 4 where the model was already close.
-- **An evidence check describes the data, not the errors.** Per-profile verdicts did not locate where calibration failed at held-out sites (difference 2.0 points, permutation p = 0.40).
+- **Profile evidence and model calibration answer different questions.** The pre-specified profile indicators did not significantly distinguish calibration error across held-out sites (difference 2.0 points, permutation p = 0.40); the interface therefore presents both the profile indicators and site-level calibration.
 - **A reassurance threshold chosen on other sites held.** Observed 3-year mortality among reassured patients was at or below 5% at 5 of 6 held-out sites.
 - **The small Cox model is competitive for ranking.** A random survival forest and gradient-boosted survival model did not beat it on Uno C; the forest has the better Brier skill.
 
-Negative and partial results are reported as such. Each hypothesis and its criterion were fixed in [docs/ANALYSIS_PLAN.md](docs/ANALYSIS_PLAN.md) before any cross-site model was fitted, and every later change is in [docs/DEVIATIONS.md](docs/DEVIATIONS.md).
+Pre-specified hypotheses, effect estimates and uncertainty are retained, including analyses that did not meet their criteria. Each hypothesis and its criterion were fixed in [docs/ANALYSIS_PLAN.md](docs/ANALYSIS_PLAN.md) before any cross-site model was fitted, and every later change is in [docs/DEVIATIONS.md](docs/DEVIATIONS.md).
 
 ## How it was checked
 
@@ -49,7 +49,9 @@ Negative and partial results are reported as such. Each hypothesis and its crite
 | [docs/AJCC_CRITERIA.md](docs/AJCC_CRITERIA.md) | Self-assessment against the AJCC acceptance criteria for risk models |
 | [docs/TRIPOD_PROBAST.md](docs/TRIPOD_PROBAST.md) | Reporting checklist and risk-of-bias self-assessment |
 | [docs/EXPERT_SUPPORT.md](docs/EXPERT_SUPPORT.md) | Published statements by methodologists and clinical bodies about these methods, and public ways to ask for a review |
-| [docs/ADVANCED_AUDIT.md](docs/ADVANCED_AUDIT.md) | External-model IPCW fairness, centre-cluster uncertainty, split conformal prediction sets and mixed-kernel density support |
+| [docs/ADVANCED_AUDIT.md](docs/ADVANCED_AUDIT.md) | External-model IPCW fairness, intersectional calibration, row-level conformal prediction sets, centre-cluster uncertainty and provenance manifest |
+| [docs/INNOVATION_ROADMAP.md](docs/INNOVATION_ROADMAP.md) | Ranked research, product and award-demo roadmap, with acceptance gates and proposed next innovations |
+| [docs/MODEL_CARD.md](docs/MODEL_CARD.md) | Intended use, model specification, cohort evidence, transportability results and versioned limitations |
 
 ## Run it
 
@@ -86,7 +88,7 @@ docs/        plan, deviations, results, data notes, review aids
 
 ## Limits
 
-The cohorts are older and retrospective, treatment is not modelled, the model has six predictors, TCGA follow-up is short, and the endpoint is death from any cause. These and more are listed on the Methods page under *Limits and intended use*. The external audit evaluates supplied predictions without retraining. Its split-conformal option is a binary fixed-horizon marginal method over known-status rows, not a censoring-adjusted event-time interval. Cluster confidence intervals abstain when fewer than eight independent centres are available. See [docs/ADVANCED_AUDIT.md](docs/ADVANCED_AUDIT.md).
+The cohorts are older and retrospective, treatment is not modelled, the model has six predictors, TCGA follow-up is short, and the endpoint is death from any cause. These and more are listed on the Methods page under *Limits and intended use*. The external audit evaluates supplied predictions without retraining. Its split-conformal option is a binary fixed-horizon marginal method over known-status rows, not a censoring-adjusted event-time interval. Centre-level confidence intervals are calculated only when at least eight independent centres are represented. See [docs/ADVANCED_AUDIT.md](docs/ADVANCED_AUDIT.md).
 
 ## Feedback
 
