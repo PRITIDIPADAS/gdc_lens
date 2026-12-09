@@ -182,6 +182,13 @@ export async function render(root) {
     id:'labels',route:'labels',title:'Censoring and binary-label bias analysis',
     summary:{cohorts_with_estimable_bias:res.label_bias.filter(r=>r.horizon===36&&Number.isFinite(r.bias_naive)).length,tcga_unknown_36m:t?.unknown_status,metabric_unknown_36m:m?.unknown_status},
     metrics:{tcga_naive_mortality_36m:t?.naive,tcga_kaplan_meier_mortality_36m:t?.km,tcga_dropped_mortality_36m:t?.drop,metabric_naive_mortality_36m:m?.naive,metabric_kaplan_meier_mortality_36m:m?.km},
+    aggregate_tables:{
+      censoring_label_bias:{
+        scope:'cohort_aggregate',caption:'Censoring-aware and shortcut estimates at 36 months. Early-censored patients are not known non-events.',
+        columns:['group','horizon_months','patients','deaths','median_followup_months','unknown_status_fraction','naive_as_alive_mortality','kaplan_meier_mortality','drop_early_censored_mortality','naive_bias','drop_bias'],
+        rows:res.label_bias.filter(row=>row.horizon===36).map(row=>[row.group,row.horizon,row.n,row.deaths,row.followup_median,row.unknown_status,row.naive,row.km,row.drop,row.bias_naive,row.bias_drop]),
+      },
+    },
     evidence_type:'precomputed retrospective cohort analysis',
     run_manifest:createRunManifest({route:'labels',engine:'browser-rendered censoring-bias analysis',sourceKind:'repository-held-out cohort results',sourceRows:res.cohorts.reduce((sum,item)=>sum+(item.n||0),0),configuration:{horizon_months:36,estimators:['Kaplan-Meier','naive censored-as-alive','drop early censored']}}),
     notes:['Censoring before the horizon is not a known non-event. These are cohort-level retrospective estimates.'],
