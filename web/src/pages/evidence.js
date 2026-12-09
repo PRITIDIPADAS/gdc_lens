@@ -2,6 +2,7 @@ import { h, clear, fmt, tidy } from '../lib/dom.js';
 import { loadResults } from '../lib/data.js';
 import { figure, forest, xy, SERIES, niceTicks } from '../lib/charts.js';
 import { table, section } from '../lib/ui.js';
+import { recordPortfolioResult } from '../lib/portfolio.js';
 
 const SITES = ['TCGA', 'M1', 'M2', 'M3', 'M4', 'M5'];
 const SITE_NAME = { TCGA: 'TCGA-BRCA (GDC)', M1: 'METABRIC cohort 1', M2: 'METABRIC cohort 2', M3: 'METABRIC cohort 3', M4: 'METABRIC cohort 4', M5: 'METABRIC cohort 5' };
@@ -289,6 +290,15 @@ function exploratory(res) {
 
 export async function render(root) {
   const res = await loadResults();
+  const pooledUno = res.pooled_metrics.find(row => row.model === 'clinical' && row.horizon === 36 && row.metric === 'uno_c');
+  const heldOutSiteRows = res.site_metrics.filter(row => row.model === 'clinical' && row.horizon === 36);
+  recordPortfolioResult({
+    id:'evidence',route:'evidence',title:'Held-out site evidence analysis',
+    summary:{evaluation_sites:res.cohorts.length,site_metric_rows:heldOutSiteRows.length,pre_specified_hypotheses:Object.keys(res.verdicts || {}).length},
+    metrics:{pooled_uno_c:pooledUno?.est,pooled_uno_ci_lower:pooledUno?.lo,pooled_uno_ci_upper:pooledUno?.hi,site_prediction_interval_lower:pooledUno?.pi_lo,site_prediction_interval_upper:pooledUno?.pi_hi},
+    evidence_type:'precomputed held-out cohort analysis',
+    notes:['Discrimination and calibration are separate: a pooled Uno C does not establish transportable absolute risk.'],
+  });
   root.append(h('div', { class: 'wrap' },
     h('div', { class: 'page-head' }, h('h1', { text: 'What the evidence shows' }),
       h('p', { class: 'lede', text: 'One model, six sites. Each site is held out in turn: the model is fitted on the other five and scored on the one it never saw. Five hypotheses were written down before any of these results existed, and each is reported below whichever way it came out.' })),
