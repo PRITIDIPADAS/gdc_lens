@@ -328,7 +328,12 @@ export async function render(root){
         try{if(!rows)throw new Error('Load a prediction CSV first.');removePortfolioResult('fairness');const cfg={riskCol:document.getElementById('f-risk').value.trim(),timeCol:document.getElementById('f-time').value.trim(),eventCol:document.getElementById('f-event').value.trim(),groupCols:document.getElementById('f-groups').value.split(',').map(x=>x.trim()).filter(Boolean),clusterCol:document.getElementById('f-cluster').value.trim(),horizon:Number(document.getElementById('f-horizon').value),minN:Number(document.getElementById('f-min-n').value),minEvents:Number(document.getElementById('f-min-e').value),minNonevents:Number(document.getElementById('f-min-c').value),dcaThreshold:Number(document.getElementById('f-dca').value),heldOut:document.getElementById('f-held').checked,bootstrapReplicates:Number(document.getElementById('f-bootstrap').value),minClusters:8,calibrationBins:Number(document.getElementById('f-bins').value)};if(!Number.isFinite(cfg.horizon)||cfg.horizon<=0)throw new Error('Horizon must be positive.');if(!Number.isInteger(cfg.bootstrapReplicates)||cfg.bootstrapReplicates<50)throw new Error('Use at least 50 centre bootstrap replicates for percentile intervals.');if(!Number.isInteger(cfg.calibrationBins)||cfg.calibrationBins<2||cfg.calibrationBins>rows.length)throw new Error('Calibration bins must be a whole number from 2 through the number of input records.');const intake=refreshPreflight();if(intake?.status==='BLOCKED')throw new Error('Resolve the blocked shared CSV preflight before running this audit.');
           const sourceTimeColumn=cfg.timeCol,timeUnit=wrap.querySelector('#f-unit').value,monthColumn='__gdclens_followup_months';
           const timeFactor=timeUnit==='days'?1/30.4375:timeUnit==='years'?12:1;
-          const analysisRows=rows.map(row=>({...row,[monthColumn]:Number(row[sourceTimeColumn])*timeFactor}));
+          const missingGroupLabel='Missing / not reported';
+          const analysisRows=rows.map(row=>{
+            const copy={...row,[monthColumn]:Number(row[sourceTimeColumn])*timeFactor};
+            for(const column of cfg.groupCols) if(!String(copy[column]??'').trim()) copy[column]=missingGroupLabel;
+            return copy;
+          });
           cfg.timeCol=monthColumn;
           const report=auditSurvivalSubgroups(analysisRows,cfg);const overallBins=calibrationBins(analysisRows,cfg,cfg.calibrationBins);let conformal=null;if(analysisRows.some(r=>r.split))conformal=splitConformal(analysisRows,cfg);const calibrationLab=calibrationUpdateLab(analysisRows,cfg);let density=null,featureShift=null;if(reference){try{const d=profileDensitySupport(reference,rows);density={n_reference:reference.length,low:d.filter(x=>x.density_status==='LOW_TRAINING_DENSITY').length,unseen:d.filter(x=>x.density_status==='UNSEEN_CATEGORY').length};featureShift=compareFeatureDistributions(reference,rows);}catch(e){density={error:String(e.message||e),n_reference:reference.length,low:0,unseen:0};}}const runManifest=createRunManifest({
             route:'fairness',engine:'browser-local external survival audit',sourceKind:inputMeta?.source||'unknown',
@@ -343,7 +348,7 @@ export async function render(root){
           metrics:{conformal_available:Boolean(conformal),low_training_density_profiles:density?.low ?? null,unseen_training_categories:density?.unseen ?? null},
           evidence_type:'browser-local external model audit',
           run_manifest:runManifest,
-          notes:['The held-out-centre flag is operator-declared and is not independently verified.','Only aggregate run details are retained; patient-level and subgroup-row records are excluded.'],
+          notes:['The held-out-centre flag is operator-declared and is not independently verified.','Missing subgroup values are retained as a separate Missing / not reported category.','Only aggregate run details are retained; patient-level and subgroup-row records are excluded.'],
         });}catch(e){status.textContent=String(e.message||e);}}}),
       h('p',{id:'fairness-status',class:'small ink2',role:'status',text:'No audit run yet.'})),
     section('fairness-reference','Optional training reference','CSV columns: age, T, N, ER, PR, HER2. Only use actual model-training reference data.',
