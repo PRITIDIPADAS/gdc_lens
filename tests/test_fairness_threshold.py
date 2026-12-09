@@ -46,3 +46,15 @@ def test_fewer_centres_are_reported_as_exploratory_not_silently_dropped():
     available = [g for g in result["groups"] if g["status"] == "ESTIMATED"]
     assert available
     assert "FEWER_THAN_EIGHT_CLUSTERS_INTERVALS_EXPLORATORY" in available[0]["warnings"]
+
+
+def test_fairness_zero_bootstrap_is_allowed_and_reported():
+    result = audit_subgroup_threshold_metrics(
+        sample(500, 10), risk_col="risk_36m", group_columns=["ER"],
+        cluster_col="site", horizon=36, threshold=.15,
+        bootstrap_replicates=0, seed=22,
+    )
+    group = next(g for g in result["groups"] if g["status"] == "ESTIMATED")
+    assert group["resampling_unit"] == "whole centres"
+    assert "NO_BOOTSTRAP_INTERVALS_REQUESTED" in group["warnings"]
+    assert group["intervals_95"] == {}

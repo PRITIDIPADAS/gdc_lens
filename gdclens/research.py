@@ -28,6 +28,7 @@ _ALIASES = {
     "site": ("site", "centre", "center", "hospital", "institution", "cluster"),
     "patient_id": ("patient_id", "pid", "submitter_id", "case_id", "record_id", "id"),
     "cause": ("cause", "cause_of_death", "event_cause", "event_type", "failure_type"),
+    "propensity": ("p_event_observed", "event_propensity", "prob_event_observed", "propensity_observed", "event_observed_probability", "observation_propensity"),
 }
 _FORBIDDEN_MANIFEST_KEYS = ("patient", "phi", "identifier", "filepath", "filename",
                             "raw_data", "records", "patient_rows", "subject_name")
@@ -168,6 +169,12 @@ def preflight_survival_csv(source, *, column_map=None, time_unit=None, horizon_m
             warnings.append(f"{int(risk.isna().sum())} rows have missing/non-numeric predictions.")
         if ((risk.dropna() < 0) | (risk.dropna() > 1)).any():
             errors.append("Predicted risks must lie in [0, 1].")
+    if "propensity" in mapping:
+        propensity = pd.to_numeric(frame[mapping["propensity"]], errors="coerce")
+        if propensity.isna().any():
+            warnings.append(f"{int(propensity.isna().sum())} rows have missing/non-numeric event-observation propensities.")
+        if ((propensity.dropna() <= 0) | (propensity.dropna() > 1)).any():
+            errors.append("Event-observation propensities must lie in (0, 1].")
     if "patient_id" in mapping:
         ids = frame[mapping["patient_id"]].astype("string")
         duplicate_ids = int(ids.duplicated(keep=False).sum())
@@ -179,8 +186,8 @@ def preflight_survival_csv(source, *, column_map=None, time_unit=None, horizon_m
         warnings.append(f"{duplicate_rows} exact duplicate rows were detected.")
     known = ((event_raw.eq(1) & time_months.le(horizon_months)) | time_months.gt(horizon_months))
     events = event_raw.eq(1) & time_months.le(horizon_months)
-    early_censored = (~known) & event_raw.eq(0)
     complete = time_months.notna() & event_raw.notna()
+    early_censored = complete & (~known) & event_raw.eq(0)
     site_count = int(frame[mapping["site"]].nunique(dropna=True)) if "site" in mapping else None
     summary = {
         "rows": int(len(frame)),
@@ -188,7 +195,7 @@ def preflight_survival_csv(source, *, column_map=None, time_unit=None, horizon_m
         "events_by_horizon": int(events.sum()),
         "known_horizon_status": int(known.sum()),
         "early_censored": int(early_censored.sum()),
-        "known_horizon_fraction": float(known.mean()),
+        "known_horizon_fraction": float(known.sum() / complete.sum()) if complete.any() else None,
         "median_followup_months": float(time_months.median()) if time_months.notna().any() else None,
         "centres": site_count,
         "exact_duplicate_rows": duplicate_rows,
@@ -208,7 +215,7 @@ def preflight_survival_csv(source, *, column_map=None, time_unit=None, horizon_m
 
 
 def build_provenance_manifest(*, input_bytes, model_bytes=None, model_id="unspecified",
-                              app_version="1.0.0", git_commit=None, configuration=None,
+                              app_version="1.1.0", git_commit=None, configuration=None,
                               metric_definitions=None, seeds=None, software=None):
     """Create a PHI-free, version-aware manifest for a reproducible audit."""
     raw = input_bytes.encode("utf-8") if isinstance(input_bytes, str) else bytes(input_bytes)
@@ -261,6 +268,8 @@ def aalen_johansen(time, status, *, causes=None, horizons=(12, 36, 60)):
         raise ValueError("time must be finite and non-negative")
     if pd.isna(raw_status).any():
         raise ValueError("status cannot be missing")
+    if any(float(h) < 0 or not np.isfinite(float(h)) for h in horizons):
+        raise ValueError("horizons must be finite and non-negative")
     status_values = raw_status.astype(str)
     censor_tokens = {"0", "0.0", "censored", "alive", "none", ""}
     event_status = np.array([None if str(x).strip().lower() in censor_tokens else str(x) for x in status_values], dtype=object)
@@ -386,10 +395,11 @@ def focused_conformal_survival_calibration(time, event_observed, propensity_obse
         "weight_effective_sample_size": ess,
         "max_inverse_weight": float(weights.max()),
         "validity_interpretation": (
-            "Doubly robust/PAC-type interpretation is conditional on the paper's assumptions, "
-            "including conditionally independent censoring, appropriate separation of model fitting "
-            "and calibration, and accurate observation-propensity or conditional-quantile estimation. "
-            "This output is not a universal guarantee and does not establish conditional subgroup coverage."
+            "This implements the focused-calibration empirical selector from Davidov et al. The weighted "
+            "empirical miscoverage is not itself an independently computed finite-sample confidence "
+            "certificate. The paper's theoretical guarantee requires its full assumptions and procedure, "
+            "including conditionally independent censoring, positivity and proper separation of model "
+            "fitting and calibration. This is not subgroup-conditional coverage."
         ),
         "assumptions": [
             "Calibration observations are independent and representative of the declared target population.",
@@ -431,8 +441,14 @@ def _one_stress_replicate(rng, *, n, horizon, scenario):
     true_mean = float(np.mean(true_risk))
     km_observed = float(1.0 - surv.km(followup, event).at(horizon)[0])
     G = surv.reverse_km(followup, event)
-    brier = surv.brier(followup, event, predicted, horizon, G)
-    auc = surv.td_auc(followup, event, predicted, horizon, G)
+    try:
+        brier = surv.brier(followup, event, predicted, horizon, G)
+    except (ValueError, ZeroDivisionError, FloatingPointError):
+        brier = {"brier": np.nan, "skill": np.nan}
+    try:
+        auc = surv.td_auc(followup, event, predicted, horizon, G)
+    except (ValueError, ZeroDivisionError, FloatingPointError):
+        auc = np.nan
     return {
         "true_population_risk": true_mean,
         "predicted_population_risk": float(np.mean(predicted)),
@@ -460,8 +476,11 @@ def run_transport_stress_test(*, scenarios=None, n=1200, replicates=100, horizon
              "informative_censoring", "missingness_shift"}
     if not set(scenarios) <= valid:
         raise ValueError(f"unknown scenarios: {sorted(set(scenarios)-valid)}")
-    if n < 100 or replicates < 10 or horizon <= 0:
-        raise ValueError("use n >= 100, replicates >= 10 and a positive horizon")
+    if (not isinstance(n, (int, np.integer)) or n < 1
+            or not isinstance(replicates, (int, np.integer)) or replicates < 1
+            or not isinstance(seed, (int, np.integer)) or seed < 0
+            or not np.isfinite(horizon) or horizon <= 0):
+        raise ValueError("n/replicates must be positive integers, seed non-negative and horizon positive")
     results = []
     root = np.random.SeedSequence(seed)
     children = root.spawn(len(scenarios))
@@ -486,6 +505,8 @@ def run_transport_stress_test(*, scenarios=None, n=1200, replicates=100, horizon
         "method": "deterministic_known_truth_transport_stress_simulation",
         "horizon_months": float(horizon), "seed": int(seed),
         "scenario_count": len(results), "results": results,
+        "warnings": (["N_BELOW_100_MONTE_CARLO_SUMMARIES_ARE_COARSE"] if n < 100 else [])
+                    + (["FEWER_THAN_50_REPLICATES_MONTE_CARLO_QUANTILES_ARE_COARSE"] if replicates < 50 else []),
         "interpretation": [
             "All generated records are synthetic; this is a software/method stress test, not clinical validation.",
             "Monte Carlo quantiles describe simulation variability, not confidence intervals for a real population.",

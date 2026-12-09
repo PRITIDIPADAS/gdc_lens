@@ -2,21 +2,24 @@ import './style.css';
 import { h, svg, clear, store, disposePage } from './lib/dom.js';
 
 const ROUTES = {
+  overview: { label: 'Overview', title: 'Research overview', load: () => import('./pages/overview.js') },
   predict: { label: 'Predict', title: 'Prognosis check', load: () => import('./pages/predict.js') },
   evidence: { label: 'Evidence', title: 'Evidence', load: () => import('./pages/evidence.js') },
   labels: { label: 'Label audit', title: 'Label audit', load: () => import('./pages/labels.js') },
   hospital: { label: 'Hospital', title: 'Hospital check', load: () => import('./pages/hospital.js') },
   fairness: { label: 'Fairness', title: 'External AI fairness audit', load: () => import('./pages/fairness.js') },
   live: { label: 'Live GDC', title: 'Live GDC', load: () => import('./pages/live.js') },
+  research: { label: 'Research', title: 'Research and report studio', load: () => import('./pages/research.js') },
   methods: { label: 'Methods', title: 'Methods and evidence', load: () => import('./pages/methods.js') },
 };
-const DEFAULT = 'predict';
+const NAV_ROUTES = ['overview', 'predict', 'evidence', 'labels', 'hospital', 'fairness', 'research', 'live', 'methods'];
+const DEFAULT = 'overview';
 const NAME = 'GDC Lens';
 
 const lens = () => svg('svg', { viewBox: '0 0 64 64', 'aria-hidden': 'true' },
-  svg('defs', {}, svg('linearGradient', { id: 'lensg', x1: 0, x2: 1, y1: 0, y2: 1 }, svg('stop', { offset: 0, 'stop-color': 'var(--brand-a)' }), svg('stop', { offset: 1, 'stop-color': 'var(--brand-b)' }))),
-  svg('circle', { cx: 28, cy: 28, r: 17, fill: 'none', stroke: 'url(#lensg)', 'stroke-width': 7 }),
-  svg('path', { d: 'M41 41l15 15', stroke: 'url(#lensg)', 'stroke-width': 7, 'stroke-linecap': 'round' }));
+  svg('circle', { cx: 27, cy: 27, r: 17, fill: 'none', stroke: 'var(--eosin)', 'stroke-width': 5 }),
+  svg('path', { d: 'M40 40l15 15', stroke: 'var(--eosin)', 'stroke-width': 5, 'stroke-linecap': 'square' }),
+  svg('circle', { cx: 27, cy: 27, r: 3, fill: 'var(--s3)' }));
 
 const sun = () => svg('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'aria-hidden': 'true' },
   svg('circle', { cx: 12, cy: 12, r: 4 }), svg('path', { d: 'M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4' }));
@@ -65,18 +68,16 @@ function buildChrome() {
   });
   setIcon();
   const nav = h('nav', { class: 'nav', 'aria-label': 'Sections' },
-    Object.entries(ROUTES).map(([k, r]) => h('a', { href: `#/${k}`, 'data-route': k, text: r.label })));
+    NAV_ROUTES.map(k => h('a', { href: `#/${k}`, 'data-route': k, text: ROUTES[k].label })));
   top.append(h('div', { class: 'top-in' },
     h('a', { class: 'brand', href: `#/${DEFAULT}`, 'aria-label': `${NAME}, home` }, lens(), h('span', { class: 'brand-word', text: NAME })),
     nav, h('div', { class: 'tools' },
       h('a', { class: 'btn quiet', href: 'https://github.com/PRITIDIPADAS/gdc_lens', target: '_blank', rel: 'noopener', text: 'Code' }),
       installBtn, connection, themeBtn)));
   document.getElementById('foot').append(h('div', { class: 'foot-in' },
-    h('p', {}, 'Research workspace for model exploration and validation. GDC Lens is not a medical device and does not provide individual-care recommendations.'),
-    h('p', {}, 'Data: NCI Genomic Data Commons (TCGA-BRCA, release 46) and METABRIC through cBioPortal. Everything on these pages runs in your browser; nothing you enter is sent anywhere, except the Live GDC page, which reads public cases from the GDC.'),
-    h('p', {}, 'The application shell and previously opened analysis pages can be available offline after one successful online visit. Live GDC refresh requires a connection; uploaded CSV files stay in this browser and are not part of the app cache.'),
-    h('p', {}, 'External model subgroup auditing is also performed locally in the browser; supplied predictions are not uploaded.'),
-    h('p', {}, 'Code, analysis plan and deviations: ', h('a', { href: 'https://github.com/PRITIDIPADAS/gdc_lens', target: '_blank', rel: 'noopener', text: 'github.com/PRITIDIPADAS/gdc_lens' }), '. MIT licence. Fonts: Inter, Fraunces and JetBrains Mono (SIL Open Font License).')));
+    h('p', {}, h('b', { text: 'Research use only. ' }), 'GDC Lens is not a medical device and does not provide individual-care recommendations.'),
+    h('p', {}, 'The cohort analysis uses TCGA-BRCA through the NCI Genomic Data Commons and five METABRIC cohorts through cBioPortal. Uploaded CSV files are processed in this browser. The Live GDC page makes requests for public records.'),
+    h('p', {}, 'Code, analysis plan, deviations and results: ', h('a', { href: 'https://github.com/PRITIDIPADAS/gdc_lens', target: '_blank', rel: 'noopener', text: 'GDC Lens on GitHub' }), '. MIT licence.')));
 }
 
 function parseHash() {

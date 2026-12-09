@@ -390,7 +390,11 @@ def audit_subgroup_threshold_metrics(frame, *, risk_col, group_columns, time_col
     """
     if not isinstance(frame, pd.DataFrame) or frame.empty:
         raise ValueError("frame must be a non-empty DataFrame")
-    if not 0 < threshold < 1 or horizon <= 0:
+    if not isinstance(bootstrap_replicates, (int, np.integer)) or bootstrap_replicates < 0:
+        raise ValueError("bootstrap_replicates must be a non-negative integer")
+    if not isinstance(seed, (int, np.integer)) or seed < 0:
+        raise ValueError("seed must be a non-negative integer")
+    if not 0 < threshold < 1 or not np.isfinite(horizon) or horizon <= 0:
         raise ValueError("threshold must be in (0,1) and horizon positive")
     group_columns = list(dict.fromkeys(group_columns))
     if not group_columns:
@@ -435,7 +439,9 @@ def audit_subgroup_threshold_metrics(frame, *, risk_col, group_columns, time_col
             source_units = unit_levels if unit_levels is not None else list(range(len(group)))
             unit_groups = ({x: group[group[cluster_col].astype(str) == x] for x in unit_levels}
                            if cluster_col else {i: group.iloc[[i]] for i in range(len(group))})
-            boot = {}
+            boot = {key: [] for key in ("sensitivity", "specificity", "ppv", "npv", "net_benefit")}
+            boot["calibration_intercept"] = []
+            boot["calibration_slope"] = []
             if len(source_units) > 1 and bootstrap_replicates > 0:
                 for b in range(bootstrap_replicates):
                     draw = rng.choice(source_units, len(source_units), replace=True)
@@ -444,18 +450,28 @@ def audit_subgroup_threshold_metrics(frame, *, risk_col, group_columns, time_col
                         vals = _weighted_threshold_values(sample, risk_col, time_col, event_col, horizon, threshold)
                         for key in ("sensitivity", "specificity", "ppv", "npv", "net_benefit"):
                             if np.isfinite(vals[key]):
-                                boot.setdefault(key, []).append(float(vals[key]))
+                                boot[key].append(float(vals[key]))
+                        calibration = _weighted_calibration_slope(sample, risk_col, time_col, event_col, horizon)
+                        if calibration["status"] == "ESTIMATED":
+                            boot["calibration_intercept"].append(float(calibration["intercept"]))
+                            boot["calibration_slope"].append(float(calibration["slope"]))
                     except Exception:
                         continue
             intervals = {}
             for key, values_boot in boot.items():
-                if len(values_boot) >= max(30, int(.7*bootstrap_replicates)):
+                if bootstrap_replicates >= 30 and len(values_boot) >= max(30, int(.7*bootstrap_replicates)):
                     lo, hi = np.quantile(values_boot, [.025, .975])
                     intervals[key] = {"lower": float(lo), "upper": float(hi),
                                       "valid_replicates": len(values_boot)}
             warnings = []
             if point["early_censored"]:
                 warnings.append("EARLY_CENSORING_EXCLUDED_WITH_IPCW")
+            if bootstrap_replicates == 0:
+                warnings.append("NO_BOOTSTRAP_INTERVALS_REQUESTED")
+            elif bootstrap_replicates < 30:
+                warnings.append("FEWER_THAN_THIRTY_BOOTSTRAP_REPLICATES_INTERVALS_NOT_REPORTED")
+            if not cluster_col:
+                warnings.append("NO_CENTRE_COLUMN_BOOTSTRAP_RESAMPLES_INDIVIDUALS")
             if cluster_col and n_clusters < 8:
                 warnings.append("FEWER_THAN_EIGHT_CLUSTERS_INTERVALS_EXPLORATORY")
             if point["censoring_survival_at_horizon"] < .10:
@@ -469,7 +485,9 @@ def audit_subgroup_threshold_metrics(frame, *, risk_col, group_columns, time_col
                 "support": {k: point[k] for k in ("known_horizon", "early_censored", "events_by_horizon",
                                                     "nonevents_by_horizon", "weight_effective_sample_size",
                                                     "censoring_survival_at_horizon")},
-                "calibration": slope, "intervals_95": intervals, "warnings": warnings,
+                "calibration": slope,
+                "resampling_unit": "whole centres" if cluster_col else "individual rows",
+                "intervals_95": intervals, "warnings": warnings,
             })
     return {
         "method": "IPCW fixed-horizon subgroup threshold and calibration audit",
@@ -478,8 +496,8 @@ def audit_subgroup_threshold_metrics(frame, *, risk_col, group_columns, time_col
         "groups": output,
         "interpretation": [
             "All reported threshold metrics use IPCW on records with known horizon status.",
-            "Calibration slope is an IPCW-weighted logistic calibration diagnostic at the selected horizon.",
-            "Intervals resample whole clusters when supplied; with few centres, intervals are exploratory.",
+            "Calibration intercept and slope are IPCW-weighted logistic diagnostics at the selected horizon.",
+            "Intervals resample whole clusters when supplied, otherwise individual rows; with few centres, intervals are exploratory.",
             "Metrics describe different error/utility trade-offs and must not be collapsed into one fairness score.",
             "A held-out-centre claim must be established by the data-generation and model-development record, not a checkbox.",
         ],

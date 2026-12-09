@@ -73,6 +73,18 @@ const radio = (page, group, v) => page.locator(`[role=radiogroup][aria-label="${
 const browser = await chromium.launch();
 
 
+await test('overview: judges see the central result, data and research boundaries immediately', async page => {
+  await go(page, 'overview');
+  assert.ok(await page.locator('h1').innerText().then(x=>x.includes('Does a breast-cancer prognosis model hold up')));
+  assert.ok(await page.locator('text=0.693').count()>=1);
+  assert.ok(await page.locator('text=2,811').count()>=1);
+  assert.ok(await page.locator('text=1,175').count()>=1);
+  assert.ok(await page.locator('text=Ranking travels better than the risk estimate.').count()>=1);
+  assert.ok(await page.locator('text=This is retrospective evidence, not clinical validation.').count()>=1);
+  assert.ok(await page.locator('a[href="#/research"]').count()>=1);
+  assert.ok(await page.locator('a[href="#/methods"]').count()>=1);
+});
+
 await test('installable app shell supports an offline research demo', async (page, context) => {
   await go(page, 'predict');
   const manifestPath = await page.locator('link[rel="manifest"]').getAttribute('href');
@@ -108,7 +120,7 @@ await test('installable app shell supports an offline research demo', async (pag
 });
 
 await test('every page loads with one heading and no errors', async page => {
-  for (const r of ['predict', 'evidence', 'labels', 'hospital', 'fairness', 'methods']) {
+  for (const r of ['overview', 'predict', 'evidence', 'labels', 'hospital', 'fairness', 'research', 'live', 'methods']) {
     await go(page, r);
     assert.equal(await page.locator('h1').count(), 1, `${r}: one h1`);
     assert.equal(await page.locator('.nav a[aria-current=page]').getAttribute('data-route'), r);
@@ -246,6 +258,67 @@ await test('external fairness: synthetic predictions render intersectional calib
   assert.equal(report.feature_shift.features.length, 6, 'age and five categorical feature shifts are exported');
 });
 
+await test('research lab: local preflight, survival methods, fairness, stress and exports', async page => {
+  await go(page, 'research');
+  let state=20261210;
+  const rnd=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
+  const pick=a=>a[Math.floor(rnd()*a.length)];
+  const rows=['patient_id,site,age,ER,stage,risk_36m,time_months,event,cause,p_event_observed,lpb_10,lpb_20,lpb_30'];
+  for(let i=0;i<1200;i++){
+    const age=30+Math.floor(rnd()*55),er=pick(['pos','pos','pos','neg']),stage=pick(['I','II','III']);
+    const risk=Math.min(.9,Math.max(.02,.08+.002*(age-40)+(stage==='III'?.18:stage==='II'?.07:0)+(er==='neg'?.05:0)));
+    const eventTime=-40*Math.log(Math.max(.001,rnd()))/Math.max(.2,risk*2);
+    const censor=-75*Math.log(Math.max(.001,rnd()));
+    const time=Math.min(eventTime,censor),event=eventTime<=censor?1:0;
+    const cause=event?pick(['breast_cancer','other_cause']):'';
+    const propensity=(.62+.3*rnd()).toFixed(4);
+    rows.push(['P-'+i,'Centre-'+(i%10),age,er,stage,risk.toFixed(5),time.toFixed(3),event,cause,propensity,8,14,20].join(','));
+  }
+  await page.locator('#research-file').setInputFiles({
+    name:'synthetic-research.csv',mimeType:'text/csv',buffer:Buffer.from(rows.join('\n')),
+  });
+  await page.getByRole('button',{name:'Run data preflight'}).click();
+  await page.waitForSelector('#research-preflight');
+  const preflightText=await page.locator('#research-preflight').innerText();
+  assert.ok(preflightText.includes('READY'),'synthetic preflight is ready');
+
+  await page.getByRole('button',{name:'Calculate cumulative incidence'}).click();
+  await page.waitForSelector('#research-competing-risks');
+  await page.getByRole('button',{name:'Calibrate survival lower bounds'}).click();
+  await page.waitForSelector('#research-survival-conformal');
+  await page.getByRole('button',{name:'Run subgroup fairness audit'}).click();
+  await page.waitForSelector('#research-fairness-thresholds');
+
+  await page.locator('#r-stress-n').fill('100');
+  await page.locator('#r-stress-reps').fill('10');
+  await page.getByRole('button',{name:'Run deterministic stress test'}).click();
+  await page.waitForSelector('#research-transport-stress');
+  await page.getByRole('button',{name:'Build report manifest'}).click();
+
+  const [jsonDownload]=await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button',{name:'Download report JSON'}).click(),
+  ]);
+  const jsonPath=await jsonDownload.path();
+  const report=JSON.parse(fs.readFileSync(jsonPath,'utf8'));
+  assert.equal(report.schema,'gdclens.research_report.v2');
+  assert.ok(report.provenance.input.sha256);
+  assert.ok(report.provenance.model.bundled_reference.sha256);
+  assert.equal(report.provenance.model.audited_model_artifact_sha256,null);
+  assert.ok(report.provenance.git_commit===null || /^[a-f0-9]{40}$/.test(report.provenance.git_commit));
+  assert.equal(report.privacy.patient_rows_exported,false);
+  assert.ok(!JSON.stringify(report).includes('P-0'),'patient rows are not embedded');
+
+  const [htmlDownload]=await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button',{name:'Download report HTML'}).click(),
+  ]);
+  const htmlPath=await htmlDownload.path();
+  const html=fs.readFileSync(htmlPath,'utf8');
+  assert.ok(html.includes('gdclens.research_report.v2'));
+  assert.ok(!html.includes('P-0'),'patient rows are not embedded in HTML');
+});
+
 await test('live GDC: reads the records and compares with the snapshot', async page => {
   const body = JSON.stringify(fakeGdc());
   await page.route('https://api.gdc.cancer.gov/**', route => {
@@ -342,7 +415,7 @@ await test('rapid route changes never mount a stale asynchronous page', async pa
 
 await test('phone width: no sideways scrolling on any page', async (page, ctx) => {
   await page.setViewportSize({ width: 390, height: 800 });
-  for (const r of ['predict', 'evidence', 'labels', 'hospital', 'fairness', 'live', 'methods']) {
+  for (const r of ['overview', 'predict', 'evidence', 'labels', 'hospital', 'fairness', 'research', 'live', 'methods']) {
     await page.route('https://api.gdc.cancer.gov/**', route => route.abort());
     await go(page, r);
     await page.waitForTimeout(600);
@@ -360,7 +433,7 @@ if (axeSource) await test('accessibility: no automated violations on any page, i
   const found = [];
   for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(size);
-    for (const r of ['predict', 'evidence', 'labels', 'hospital', 'fairness', 'live', 'methods']) {
+    for (const r of ['overview', 'predict', 'evidence', 'labels', 'hospital', 'fairness', 'research', 'live', 'methods']) {
       await go(page, r);
       await page.waitForTimeout(700);
       if (r === 'hospital') { await page.getByRole('button', { name: /example file/i }).click(); await page.waitForTimeout(2200); }

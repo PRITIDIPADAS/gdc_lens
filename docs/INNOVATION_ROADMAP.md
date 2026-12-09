@@ -1,5 +1,21 @@
 # GDC Lens: innovation and award-readiness roadmap
 
+## Implementation update — research workbench and judge-facing interface (v1.1)
+
+The feature branch now includes a dedicated Research Lab and an evidence-first Overview route. The Overview puts the research question, held-out cohort size, pooled discrimination, site-level observed/expected spread, the TCGA censoring example and research-use boundaries on the opening screen. Navigation is organised around the study and tools rather than a feature-card grid.
+
+The Research Lab adds guided CSV preflight with explicit mapping, time-unit checks, event coding, probability and observation-propensity validation, duplicate detection, known-horizon counts, early-censoring counts and a de-identified data dictionary. It includes Aalen–Johansen cumulative incidence, focused calibration of externally supplied survival lower bounds under general right-censoring assumptions, IPCW subgroup threshold metrics with calibration diagnostics and uncertainty, and deterministic known-truth transport stress scenarios.
+
+The report studio exports a versioned JSON report, print-ready HTML (which can be printed or saved as PDF from the browser), metrics CSV and data dictionary CSV. Its provenance records exact input bytes and SHA-256, application version, Git commit where supplied by the build, analysis mappings and configuration, seeds, runtime details and the checksum of the bundled GDC Lens reference model. An external model is not represented as checksummed unless its artifact is actually supplied; the operator-entered identifier remains explicitly unverified.
+
+The Predictor now provides a one-variable-at-a-time comparison for age, pT, pN, ER, PR and HER2, with the same canonical model function used for the displayed risks. These are mathematical model comparisons, not causal counterfactuals. The browser survival reverse-KM helper uses a sorted curve and binary-search queries to avoid repeated full scans during bootstrap.
+
+The interface has an editorial paper/charcoal/oxide/field-green palette, static navigation, no sticky prediction column, non-sticky table headers, restrained panels, responsive navigation and a judge-facing overview. The page-lifecycle and tooltip-dismissal fixes from the earlier engineering pass remain in place. New Node tests and Playwright coverage exercise the Research Lab and opening Overview.
+
+**This does not make the project clinically validated.** The retrospective analysis remains retrospective. Prospective multi-centre validation, independent clinical/statistical review, and any required governance or regulatory process still need external data and people; they cannot be manufactured by interface or simulation code.
+
+---
+
 ## Implementation update — calibration and subgroup expansion
 
 The browser application now supports analyst-selected subgroup columns without a fixed three-field interface. It reports each selected attribute, all pairwise combinations and one joint intersection across the complete selected set. Calibration-bin count is configurable up to the number of input records. Centre-bootstrap replicate count is also exposed in the interface.

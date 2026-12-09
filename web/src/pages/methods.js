@@ -12,7 +12,7 @@ const TERM = {
   ER_neg: 'ER negative (against positive)', ER_unk: 'ER unknown', PR_neg: 'PR negative (against positive)', PR_unk: 'PR unknown', HER2_pos: 'HER2 positive (against negative)', HER2_unk: 'HER2 unknown',
 };
 
-const pipeline = () => h('ol', { class: 'steps' }, ...[
+const pipeline = () => h('ul', { class: 'steps' }, ...[
   ['Harmonise', 'TCGA-BRCA from the GDC and five METABRIC cohorts from cBioPortal, put on the same definitions.'],
   ['Fit one model', 'A Cox model on age (a smooth curve), pT and pN as steps, and ER, PR and HER2 with an explicit unknown level.'],
   ['Test on a new site', 'Leave one site out, fit on the other five, score the one left out. Six sites give six tests, pooled with a random-effects model.'],

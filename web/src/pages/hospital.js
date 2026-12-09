@@ -8,7 +8,6 @@ import { parseCsv, readPatients, analyse, ruleCheck, ruleStatus, bootstrapUno, d
 
 const SITE_NAME = { TCGA: 'TCGA-BRCA (GDC)', M1: 'METABRIC cohort 1', M2: 'METABRIC cohort 2', M3: 'METABRIC cohort 3', M4: 'METABRIC cohort 4', M5: 'METABRIC cohort 5' };
 const TEMPLATE = 'age,T,N,ER,PR,HER2,time_months,event\n58,1,0,pos,pos,neg,61.2,0\n47,2,1,neg,neg,pos,34.0,1\n71,2,0,pos,unk,unk,18.5,0\n';
-const MAX_BYTES = 40e6;
 const MIX = [['age_median', 'Median age (years)', v => fmt.num(v, 0)], ['er_pos', 'ER positive', v => fmt.pct(v, 0)], ['her2_pos', 'HER2 positive', v => fmt.pct(v, 0)], ['t1', 'pT1', v => fmt.pct(v, 0)], ['n0', 'pN0', v => fmt.pct(v, 0)]];
 const VERDICT_NOTE = { SHOW: 'Five indicators are within their reference ranges', 'SHOW WITH CAUTION': 'Indicators are near one or more reference boundaries', ABSTAIN: 'One or more indicators are outside their reference ranges' };
 const VERDICT_LABEL = { SHOW: 'Within range', 'SHOW WITH CAUTION': 'Near boundary', ABSTAIN: 'Outside range' };
@@ -223,7 +222,7 @@ export async function render(root) {
   drop.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) readFile(f); });
 
   async function readFile(file) {
-    if (file.size > MAX_BYTES) { clear(status); status.append(note('This file is larger than the 40 MB browser limit. Remove unused columns or split the file before loading it.')); return; }
+    // No arbitrary application-level upload ceiling; the browser/device memory budget still applies.
     run(await file.text(), file.name);
   }
   async function useDemo() {
@@ -237,7 +236,7 @@ export async function render(root) {
     const { patients, report } = readPatients(parseCsv(text));
     status.append(readingReport(name, report));
     if (report.error) return;
-    if (patients.length < 30) { status.append(note(`This file contains ${patients.length} usable patients; the local analysis minimum is 30, so no report was generated.`)); return; }
+    if (patients.length < 30) status.append(note(`Only ${patients.length} usable patients are present. The page still shows available descriptive information; estimates and resampling may be unstable or non-estimable.`, 'warn'));
     const grid = await loadGrid().catch(() => null);
     if (me !== token) return;
     const A = analyse(model, patients);

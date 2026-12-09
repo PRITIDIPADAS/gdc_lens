@@ -100,7 +100,8 @@ def test_focused_general_right_censoring_conformal_calibration():
     assert result["selected_tau"] is not None
     assert result["n_observed_events"] == 4
     assert result["weight_effective_sample_size"] > 0
-    assert "conditional independent censoring" in result["validity_interpretation"]
+    assert "conditionally independent censoring" in result["validity_interpretation"]
+    assert "not itself an independently computed finite-sample confidence certificate" in result["validity_interpretation"]
 
 
 def test_focused_conformal_rejects_non_monotone_candidate_bounds():
@@ -151,3 +152,19 @@ def test_stress_missingness_scenario_changes_missingness_summary():
     shifted = report["results"][1]["summary"]["feature_missingness_fraction"]["mean"]
     assert baseline == 0
     assert shifted > .1
+
+
+def test_preflight_does_not_count_missing_followup_as_early_censoring():
+    csv = "time_months,event\n12,0\n,0\n48,0\n"
+    report = preflight_survival_csv(csv, horizon_months=36)
+    assert report["summary"]["missing_time_rows"] == 1
+    assert report["summary"]["early_censored"] == 1
+    assert report["summary"]["known_horizon_status"] == 1
+
+
+def test_preflight_validates_event_observation_propensity():
+    report = preflight_survival_csv(
+        "time_months,event,p_event_observed\n12,1,0\n24,0,1.2\n",
+    )
+    assert report["status"] == "BLOCKED"
+    assert any("propensities must lie in (0, 1]" in error for error in report["errors"])

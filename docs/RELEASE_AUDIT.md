@@ -68,21 +68,29 @@ These are research-validity requirements, not interface restrictions to remove.
 - A successful, permission-minimal owner-PR workflow path.
 - This durable repository audit and prioritised completion plan.
 
+### Added by the Research Lab and interface redesign pass
+
+- Evidence-first Overview with actual held-out results, site calibration spread, the censoring example, limitations and direct tool links.
+- Research Lab route with guided CSV preflight, explicit event/time-unit mapping, observation-propensity checks and data-dictionary export.
+- Aalen–Johansen cumulative-incidence analysis and focused general-right-censoring calibration of supplied lower bounds.
+- IPCW subgroup threshold metrics, calibration intercept/slope diagnostics, centre-aware bootstrap intervals and explicit resampling-unit labels.
+- Deterministic synthetic transport stress testing with baseline, censoring, hazard, case-mix, centre, informative-censoring and missingness scenarios.
+- Versioned JSON/HTML/CSV report studio with input fingerprint, Git commit metadata when supplied by CI, analysis configuration and software/runtime provenance.
+- One-variable-at-a-time Predictor scenarios, tested against the canonical model implementation.
+- Warm editorial visual system; static header; no sticky chart/table/composer layers; responsive nine-route navigation; restrained panels and typography.
+- Playwright smoke tests for the Overview and the end-to-end Research Lab workflow, alongside Node tests for the new statistical utilities.
+
 ### Remaining research/product work — not claimed as completed
 
 | Priority | Work item | Completion gate |
 | --- | --- | --- |
-| P0 | Guided data preflight for Hospital/Fairness: inferred mappings, duplicate/missingness checks, time/event coding, unit checks, known-horizon and early-censoring counts, and a de-identified data dictionary. | Malformed/ambiguous inputs are rejected with field-specific messages; supported files round-trip reproducibly. |
-| P0 | Version-complete provenance: app version, commit SHA, model identifier/checksum, schema, metric definitions, deterministic seeds and software versions. | Manifest changes when code/model/configuration changes; no patient rows or direct identifiers are embedded. |
-| P0 | One-variable scenario comparison and downloadable profile explanation. | Scenario values reproduce the canonical model and are explicitly labelled mathematical comparisons, not causal counterfactuals. |
-| P0 | Report studio (HTML/print-ready PDF, CSV and JSON). | Every exported value is generated from the same structured result object rendered in the UI and is covered by tests. |
-| P1 | Deterministic transport stress laboratory for altered censoring, baseline risk, case mix, centre effects and missingness. | Known-truth simulation, repeated seeds, failure scenarios and Python/browser parity are all checked. |
-| P1 | Fairness expansion: subgroup threshold metrics, calibration slopes where supported, subgroup decision curves, prespecified disparity summaries and multiplicity-aware interpretation. | Each metric shows its estimand, counts, interval and minimum support; no universal fairness score is invented. |
+| P1 | Extend the report studio to assemble results from every application page into one cross-page portfolio report, including profile explanations and local Hospital/Fairness exports. | One versioned result schema feeds the relevant page views and report; parity tests cover every exported figure/table. |
+| P1 | Add multiplicity-aware subgroup disparity summaries and prespecified subgroup decision curves to the primary Fairness workflow. | Estimands, reference groups, uncertainty and multiplicity handling are pre-specified; no universal fairness score is used. |
+| P1 | Add the cause-specific Cox workflow to the browser report studio; the Python cause-specific Cox utility and Aalen–Johansen browser cumulative incidence are separate analyses today. | Competing-event coding and estimand are consistent; unit tests and Python/browser parity cover the model. |
+| P1 | Independent method review and expanded simulation for the focused general-right-censoring survival lower-bound calibration implementation. | Review confirms the exact implemented selector, assumptions, positivity handling and any claim made; no finite-sample guarantee is claimed without the full theorem procedure. |
 | P1 | Genuine temporal validation and versioned monitoring. | A dated external cohort with predictor-availability timestamps, leakage review and independent evaluation is available. |
-| P2 | Censoring-aware conformal survival inference. | A separate method derivation, stated assumptions, finite-sample/asymptotic claim and dedicated simulation validation are completed before UI integration. |
-| P2 | Competing-risk and cancer-specific endpoints. | Consistent cause-of-death and competing-event data are available and estimands are pre-specified. |
 | P2 | Additional model families. | Identical predictors, folds, hyperparameter governance and paired evaluation justify the extra complexity. |
-| Release | Prospective, multi-centre clinical validation and independent statistical/clinical review. | A separately governed prospective protocol, ethics/privacy process, external validation and regulatory assessment where applicable. |
+| Release | Prospective, multi-centre validation, independent clinical/statistical review and governance/regulatory assessment where applicable. | A separately governed prospective protocol, ethics/privacy process, external cohort and relevant approvals are completed. |
 
 ## Release verification
 

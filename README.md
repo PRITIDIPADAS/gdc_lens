@@ -10,12 +10,14 @@ GDC Lens answers with open data: TCGA-BRCA from the NCI Genomic Data Commons and
 
 | Page | What it does |
 | :--- | :--- |
+| Overview | Judge-facing summary of the study question, held-out evidence, site calibration spread, censoring example, research boundaries and direct links to every tool. |
 | Predict | Risk of death by 3, 5 and 10 years from age, pT, pN, ER, PR and HER2, with the exact model contribution of each feature, a bootstrap-refit range and five profile evidence indicators. |
 | Evidence | Held-out performance at each of the six sites, pooled with a prediction interval, with calibration and decision curves. |
 | Label audit | What treating censored patients as survivors, or dropping them, does to mortality estimates. Includes a simulation that runs in the tab. |
 | Hospital | Load a CSV of a centre's own patients and get the same checks, a local correction, and a report. The file never leaves the browser. An example file is built in. |
 | Fairness | Evaluate an external model's supplied survival-risk predictions across any number of chosen subgroup dimensions, including individual groups, every pairwise intersection and the full selected intersection. Explore a configurable calibration atlas, centre-level uncertainty, split-conformal sets, a calibration-update experiment with separate fitting/evaluation splits, mixed-kernel density and feature-level distribution shift. Each run includes local SHA-256 provenance and an exportable configuration manifest. |
 | Live GDC | Re-runs the headline checks on the current GDC records with a model that never saw TCGA. |
+| Research | Guided CSV preflight, versioned provenance, Aalen–Johansen cumulative incidence, focused right-censoring survival lower-bound calibration, IPCW subgroup threshold metrics, deterministic transport stress scenarios and a print-ready report studio. |
 | Methods | The model, the measures, the audit of all 24,624 input profiles (re-derivable in the tab), limits, and published support for the methods. |
 
 ## What it found
@@ -93,6 +95,8 @@ docs/        plan, deviations, results, data notes, review aids
 GDC Lens can be installed where the browser supports app installation. After the first successful online visit, the app shell and previously opened analysis resources are cached on the device. Re-opened pages and cached model data can then be used offline. The Live GDC page still needs a connection to request current public cases. The service worker caches same-origin app resources only; files selected from the user's computer are not uploaded or added to the cache.
 
 ## Research scope and intended use
+
+The opening Overview and Research Lab routes provide a judge-facing summary and a reproducible workflow. The Research Lab exports versioned JSON, print-ready HTML, metrics CSV and a de-identified data dictionary. Its survival lower-bound calibration is an empirical focused-calibration selector for externally supplied candidate bounds, not a universal finite-sample certificate. Its stress scenarios are synthetic and are not validation evidence.
 
 GDC Lens is a research workspace for model exploration, reproducibility and external evaluation. The underlying cohorts are retrospective, treatment is not modelled, the deployed Cox model uses six predictors, TCGA follow-up is relatively short, and the primary endpoint is death from any cause. These design facts matter when interpreting the results; they are not hidden behind the interface. The external audit evaluates supplied predictions without retraining. Its split-conformal option is a binary fixed-horizon marginal method over known-status rows, not a censoring-adjusted event-time interval. The calibration-update laboratory is also a fixed-horizon known-status sensitivity analysis and is not an IPCW estimate. Centre-level confidence intervals are calculated only when the configured number of independent centres is represented. See [docs/ADVANCED_AUDIT.md](docs/ADVANCED_AUDIT.md) and [docs/CALIBRATION_UPDATE_LAB.md](docs/CALIBRATION_UPDATE_LAB.md).
 

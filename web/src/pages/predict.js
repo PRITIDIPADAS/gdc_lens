@@ -1,8 +1,8 @@
 import { h, svg, clear, fmt, debounce } from '../lib/dom.js';
 import { loadModel, loadGrid, loadResults } from '../lib/data.js';
 import { figure, xy, SERIES } from '../lib/charts.js';
-import { seg } from '../lib/ui.js';
-import { gridIndex, rint, clamp, AGE_MIN, AGE_MAX, profileContributions } from '../lib/model.js';
+import { seg, table } from '../lib/ui.js';
+import { gridIndex, rint, clamp, AGE_MIN, AGE_MAX, profileContributions, oneVariableComparisons } from '../lib/model.js';
 
 const DEFAULTS = { age: 58, T: 2, N: 0, ER: 'pos', PR: 'pos', HER2: 'neg', kappa: 1 };
 const PRESETS = [
@@ -199,6 +199,14 @@ export async function render(root, ctx) {
     ));
 
     results.append(contributionPanel(model, p));
+    const scenarios = oneVariableComparisons(model, p, 36, k);
+    results.append(h('div', { class: 'stack scenario-comparison' },
+      h('h3', { text: 'Compare one input at a time' }),
+      h('p', { class: 'small ink2', text: 'Each row changes one input from the current profile and holds the other five fixed. These are mathematical model comparisons, not causal estimates or predictions of what treatment would change.' }),
+      table(['Input', 'Current value', 'Alternative', '3-year risk', 'Change from current'], scenarios.map(row => [
+        row.feature, row.current, row.alternative, fmt.pct(row.risk, 1), fmt.pts(row.difference, 1),
+      ]), { caption: 'One-variable-at-a-time model scenario comparisons', left: [0, 1, 2] }),
+    ));
 
     // unknown receptors
     const unknown = ['ER', 'PR', 'HER2'].filter(r => p[r] === 'unk');
