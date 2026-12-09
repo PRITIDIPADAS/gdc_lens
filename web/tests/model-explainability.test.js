@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Model, profileContributions } from '../src/lib/model.js';
@@ -40,4 +41,17 @@ test('reference profile has neutral contributions and a combined relative hazard
   close(result.combinedRelativeHazard, 1);
   close(result.sumLogHazard, 0);
   assert.ok(result.parts.every(x => Math.abs(x.logHazard) < 1e-12));
+});
+
+
+test('shipped model feature contributions reconstruct the deployed Cox linear predictor', () => {
+  const json = JSON.parse(fs.readFileSync(new URL('../public/data/model.json', import.meta.url), 'utf8'));
+  const model = new Model(json);
+  const profile = { ...model.reference, age: 76, T: 3, N: 2, ER: 'neg', PR: 'unk', HER2: 'pos' };
+  const explanation = profileContributions(model, profile);
+  const expected = model.lp(profile) - model.lp(model.reference);
+  close(explanation.sumLogHazard, expected);
+  close(Math.log(explanation.combinedRelativeHazard), expected);
+  assert.equal(explanation.parts.length, 6);
+  assert.equal(new Set(explanation.parts.map(x => x.feature)).size, 6);
 });
