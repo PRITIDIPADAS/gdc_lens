@@ -126,3 +126,30 @@ test('portfolio embeds cohort aggregate tables but filters identifier and row-le
   assert.ok(!JSON.stringify(report).includes('DO_NOT_EXPORT'));
   assert.ok(!JSON.stringify(report).includes('secret'));
 });
+
+test('portfolio HTML escapes aggregate table values and drops non-scalar rows', () => {
+  clearPortfolioResults();
+  recordPortfolioResult({
+    id:'overview-safe-table',route:'overview',title:'Public cohort table',
+    aggregate_tables:{
+      safe_table:{
+        scope:'cohort_aggregate',caption:'Safe table',
+        columns:['site','patients','annotation'],
+        rows:[
+          ['TCGA',50,'<img src=x onerror=alert(1)>'],
+          ['INVALID',25,{nested:'object'}],
+          ['METABRIC',75,'public aggregate'],
+        ],
+      },
+    },
+  });
+  const report=buildPortfolioReport();
+  const table=report.results[0].aggregate_tables.safe_table;
+  assert.deepEqual(table.rows,[
+    ['TCGA',50,'<img src=x onerror=alert(1)>'],
+    ['METABRIC',75,'public aggregate'],
+  ]);
+  const html=portfolioReportHtml(report);
+  assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'));
+  assert.ok(!html.includes('<img src=x onerror=alert(1)>'));
+});
