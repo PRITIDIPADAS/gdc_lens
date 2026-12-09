@@ -75,11 +75,9 @@ The model-contribution panel is a decomposition of the fitted equation. It is no
 
 The Research Lab now infers unique field aliases, lets the analyst map columns, requires a time unit where it cannot be inferred, validates event coding and risk/observation-propensity bounds, identifies duplicates, and reports known-horizon status, early censoring, follow-up, centre counts and a data dictionary. The shared intake module is now also used before the Hospital and Fairness analyses. It applies the same time/event/risk/propensity checks, checks selected subgroup fields, flags duplicate rows and possible direct-identifier headers, and blocks files that look like aggregate summary tables rather than patient-level observations. The Hospital page retains its model-specific age/pT/pN and eligibility parser as a second validation layer; the Fairness page retains its full subgroup-audit checks. The shared intake returns aggregate metadata only and does not carry source patient rows into the portfolio export.
 
-**B. Versioned provenance — implemented for Research Lab runs.**
+**B. Versioned provenance — shared run manifest implemented across all pages.**
 
-The report manifest contains the exact uploaded byte length and SHA-256, application version, Git commit where the build supplies it, configuration and mappings, metric definitions, seeds, runtime details, bundled reference-model checksum and privacy fields. The external model identifier is explicitly operator-entered; its artifact checksum is left null when the artifact was not supplied. A hash is not anonymisation or proof of source authenticity.
-
-Remaining integration: the Research Lab, Hospital and Fairness manifests remain page-specific. The portfolio report provides a shared aggregate index but is not yet a complete unified provenance manifest or a lockfile for every runtime.
+The common `gdclens.run_manifest.v1` schema is attached to Overview, Predictor (only after explicit opt-in), Evidence, Label Audit, Hospital, Fairness, Live GDC, Research Lab and Methods snapshots. It records the app version, Git commit when injected by CI, exact lockfile-resolved browser dependency versions and build Node version, runtime/browser, source type, row/byte counts and SHA-256 when available, model identifier, model checksums only when the artefact is actually supplied, analysis configuration and explicit privacy attestations. Research Lab and Fairness also retain their richer analysis-specific manifests. SHA-256 is a reproducibility fingerprint, not anonymisation, authenticity proof or a substitute for data governance.
 
 **C. Site and subgroup calibration atlas — partial.**
 
@@ -91,9 +89,9 @@ Remaining work: a shared site/subgroup atlas with the same result objects, subgr
 
 The Predictor now changes age, pT, pN, ER, PR or HER2 one at a time, calls the canonical model risk function, and shows the absolute three-year risk and change in percentage points. It is explicitly a mathematical model comparison, not a causal counterfactual.
 
-Remaining work: side-by-side profile comparison and a downloadable explanation sheet generated from the same model decomposition.
+Implemented: side-by-side temporary profile A/B comparison for the 3-, 5- and 10-year estimates and relative hazard, plus an explicit explanation-sheet CSV export from the same fitted model decomposition. The current page comparison stays in memory; exact profile inputs enter the cross-page report only as aggregate model-output/contribution values after the user explicitly clicks the save control.
 
-**E. Research Lab report studio — first version implemented.**
+**E. Research Lab and cross-page report studios — aggregate portfolio implemented.**
 
 Research Lab exports a versioned JSON report, print-ready HTML (print/save as PDF through the browser), metrics CSV and data dictionary CSV. The report is built from the Research Lab analysis result object and excludes patient rows and direct identifiers.
 
@@ -127,7 +125,7 @@ Remaining work: parity tests over common scenario fixtures, richer scenario-leve
 
 Research Lab and the Python audit now report IPCW sensitivity, specificity, PPV, NPV and net benefit separately, with calibration intercept/slope diagnostics, support counts, centre- or row-resampling labels and intervals where estimable. Small support and few centres are labelled exploratory or non-estimable rather than treated as precise.
 
-Remaining work: subgroup net-benefit curves, prespecified absolute disparity summaries, multiplicity-aware inference and confidence-interval sample-size planning. There is no single universal fairness score.
+Implemented: subgroup decision curves over a fixed threshold grid; within-variable contrasts against the largest observed category; centre-bootstrap percentile intervals and bootstrap tail probabilities; Holm adjustment by metric family; explicit support counts and CSV exports. The contrasts are exploratory descriptive inference, not simultaneous confidence bands or a fairness certification. Remaining methodological work is independent review of the resampling and p-value procedure, prespecification of a primary disparity family, sample-size planning and evaluation across more representative cohorts. There is no single universal fairness score.
 
 ### P2 — Advanced methods requiring independent methodology review
 
@@ -141,7 +139,7 @@ The weighted empirical miscoverage reported by this implementation is not itself
 
 Research Lab calculates cumulative incidence by observed cause while retaining competing causes in the risk process. This is not a Fine–Gray regression model. Cancer-specific claims still require consistently coded cause-of-death and competing-event data.
 
-Remaining work: expose and validate cause-specific Cox regression in the browser workflow and establish consistent estimands with the existing Python utility.
+Implemented: the browser Research Lab now fits cause-specific Cox proportional-hazards models with Breslow ties, Newton optimisation, coefficient standard errors and hazard-ratio intervals; the Python and browser implementations are tested against one shared deterministic fixture. Other-cause events are censored at their occurrence for each cause-specific hazard. It remains distinct from Aalen–Johansen cumulative incidence and is not a Fine–Gray subdistribution-hazard model. Independent review of implementation assumptions and diagnostics remains appropriate before research claims beyond the tested fixture.
 
 **M. Prospective multi-centre validation — not a software roadmap item.**
 
