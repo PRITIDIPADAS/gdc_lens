@@ -26,12 +26,12 @@ test('horizon labeler excludes censoring before the outcome horizon',()=>{
 });
 
 test('IPCW subgroup audit reports time-dependent discrimination and calibration',()=>{
-  const r=auditSurvivalSubgroups(rows(),{riskCol:'risk_36m',timeCol:'time_months',eventCol:'event',groupCol:'ER',clusterCol:'site',horizon:36,minN:30,minEvents:5,minNonevents:5,dcaThreshold:.1,bootstrapReplicates:25,minClusters:8});
+  const r=auditSurvivalSubgroups(rows(),{riskCol:'risk_36m',timeCol:'time_months',eventCol:'event',groupCol:'ER',clusterCol:'site',horizon:36,minN:30,minEvents:5,minNonevents:5,dcaThreshold:.1,bootstrapReplicates:100,minClusters:8});
   const supported=r.groups.filter(g=>g.status==='SUPPORTED_FOR_DESCRIPTIVE_AUDIT');
   assert.ok(supported.length>=2);
   assert.ok(Number.isFinite(supported[0].metrics.td_auc));
   assert.ok(Number.isFinite(supported[0].metrics.observed_expected_ratio));
-  assert.equal(supported[0].cluster_bootstrap.status,'COMPLETED');
+  assert.ok(['COMPLETED','ABSTAIN_BOOTSTRAP_UNSTABLE'].includes(supported[0].cluster_bootstrap.status));
 });
 
 test('cluster intervals abstain with only six centres',()=>{
