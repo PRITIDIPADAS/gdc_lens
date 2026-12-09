@@ -267,3 +267,31 @@ blockquote.quote p { margin: 0; font-family: var(--font-display); font-size: 17p
 blockquote.quote footer { color: var(--ink-2); font-size: 13.5px; line-height: 1.45; }
 blockquote.quote p.use { font-family: var(--font-ui); font-size: 13.5px; line-height: 1.45; }
 .limits { display: grid; gap: 10px; padding-left: 20px; margin: 0; max-width: 74ch; }
+
+
+/* ---------- evidence-first profile explanation ---------- */
+.evidence-pill {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: max-content; max-width: 100%; padding: 3px 9px;
+  border: 1px solid var(--rule-2); border-radius: 999px;
+  background: var(--surface-2); color: var(--ink-2);
+  font-size: 11.5px; font-weight: 650; line-height: 1.35; white-space: nowrap;
+}
+.evidence-pill.tier-G { border-color: color-mix(in srgb, var(--s3) 38%, var(--rule)); color: var(--s3); }
+.evidence-pill.tier-A { border-color: color-mix(in srgb, var(--s4) 38%, var(--rule)); color: var(--ink-2); }
+.evidence-pill.tier-R { border-color: var(--rule-2); color: var(--ink-2); }
+.impact-panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 18px; }
+.impact-list { display: grid; gap: 15px; }
+.impact-row { display: grid; gap: 5px; min-width: 0; }
+.impact-heading, .impact-caption { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.impact-heading { font-size: 13.5px; }
+.impact-heading > span { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.impact-track { height: 9px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
+.impact-fill { display: block; height: 100%; border-radius: inherit; min-width: 2px; }
+.impact-up { background: var(--s1); }
+.impact-down { background: var(--s3); }
+.impact-caption { color: var(--muted); font-size: 11.5px; }
+@media (max-width: 560px) {
+  .impact-panel { padding: 14px; }
+  .impact-caption { font-size: 11px; }
+}
