@@ -182,6 +182,7 @@ export async function render(root) {
     id:'labels',route:'labels',title:'Censoring and binary-label bias analysis',
     summary:{cohorts_with_estimable_bias:res.label_bias.filter(r=>r.horizon===36&&Number.isFinite(r.bias_naive)).length,tcga_unknown_36m:t?.unknown_status,metabric_unknown_36m:m?.unknown_status},
     metrics:{tcga_naive_mortality_36m:t?.naive,tcga_kaplan_meier_mortality_36m:t?.km,tcga_dropped_mortality_36m:t?.drop,metabric_naive_mortality_36m:m?.naive,metabric_kaplan_meier_mortality_36m:m?.km},
+    evaluation_summary:{schema:'gdclens.evaluation_summary.v1',kind:'censoring_label_bias_comparison',model_identifier:'Estimator comparison; no prediction model',population:'Public TCGA-BRCA and METABRIC retrospective cohorts',endpoint:'All-cause death by 36 months',horizon_months:36,validation_design:'Cohort-level estimator sensitivity analysis',censoring_method:'Kaplan–Meier compared with censored-as-alive and dropped-early-censoring shortcuts',estimates:{tcga_naive_mortality_36m:t?.naive??null,tcga_kaplan_meier_mortality_36m:t?.km??null,tcga_unknown_status_fraction_36m:t?.unknown_status??null,metabric_naive_mortality_36m:m?.naive??null,metabric_kaplan_meier_mortality_36m:m?.km??null,metabric_unknown_status_fraction_36m:m?.unknown_status??null}},
     aggregate_tables:{
       censoring_label_bias:{
         scope:'cohort_aggregate',caption:'Censoring-aware and shortcut estimates at 36 months. Early-censored patients are not known non-events.',
