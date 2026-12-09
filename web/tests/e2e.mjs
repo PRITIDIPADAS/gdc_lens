@@ -168,11 +168,21 @@ await test('external fairness: synthetic predictions render intersectional calib
   await go(page, 'fairness');
   await page.click('button:has-text("Load 900-row synthetic demonstration")');
   await page.waitForSelector('text=/Synthetic demonstration loaded/');
+  const referenceFile = path.join(os.tmpdir(), `gdc-lens-reference-${process.pid}.csv`);
+  const referenceRows = ['age,T,N,ER,PR,HER2'];
+  for (let i = 0; i < 120; i++) {
+    referenceRows.push([45 + (i % 30), String(1 + (i % 3)), String(i % 3), i % 4 === 0 ? 'neg' : 'pos', i % 5 === 0 ? 'neg' : 'pos', i % 6 === 0 ? 'unk' : 'neg'].join(','));
+  }
+  fs.writeFileSync(referenceFile, referenceRows.join('\\n'));
+  await page.locator('#f-reference').setInputFiles(referenceFile);
+  await page.waitForSelector('text=/Training reference loaded/');
   await page.click('button:has-text("Run external-model evaluation")');
   await page.waitForSelector('#fairness-results h2:has-text("External model evaluation")', { timeout: 60000 });
   assert.ok(await page.locator('#fairness-results table').count() >= 1, 'subgroup metric table visible');
   assert.ok(await page.locator('#fairness-calibration table').count() >= 1, 'risk-bin calibration table visible');
   assert.equal(await page.locator('#fairness-calibration figure.fig').count(), 1, 'predicted-versus-observed calibration plot visible');
+  assert.ok(await page.locator('#fairness-calibration').innerText().then(t => t.includes('95% observed interval')), 'Greenwood uncertainty intervals appear in the calibration table');
+  assert.ok(await page.locator('#fairness-density table').count() >= 1, 'feature-level training/evaluation shift table visible');
   assert.ok(await page.locator('#fairness-conformal').innerText().then(t => t.includes('Observed coverage')), 'conformal coverage is visible');
   assert.ok(await page.locator('#fairness-manifest').innerText().then(t => t.includes('SHA-256')), 'reproducibility manifest is visible');
   const [rowDownload] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Download row-level prediction sets")')]);
@@ -185,8 +195,10 @@ await test('external fairness: synthetic predictions render intersectional calib
   assert.ok(report.report.group_columns.includes('age_band'));
   assert.ok(report.report.groups.some(g => g.columns.length === 2), 'pairwise subgroup intersection calculated');
   assert.ok(report.conformal.prediction_sets.length > 0, 'row-level conformal records exported');
+  fs.rmSync(referenceFile, { force: true });
   assert.match(report.manifest.input.sha256, /^[a-f0-9]{64}$/, 'manifest includes SHA-256 input fingerprint');
   assert.equal(report.manifest.input.row_count, 900);
+  assert.equal(report.feature_shift.features.length, 6, 'age and five categorical feature shifts are exported');
 });
 
 await test('live GDC: reads the records and compares with the snapshot', async page => {
