@@ -114,6 +114,8 @@ await test('cross-page portfolio report collects aggregate Overview and Evidence
   assert.equal(report.run_manifest_schema,'gdclens.run_manifest.v1');
   assert.equal(report.manifest_coverage.sections_with_manifest,2);
   assert.ok(report.results.every(x=>x.run_manifest?.schema==='gdclens.run_manifest.v1'));
+  assert.equal(report.results[0].run_manifest.software.app_version,'1.1.0');
+  assert.equal(report.results[0].run_manifest.software.dependency_versions.vite,'5.4.21');
   assert.ok(!body.includes('patient_id'));
   assert.ok(!body.includes('profile_inputs'));
 });
@@ -335,6 +337,7 @@ await test('external fairness: synthetic predictions render intersectional calib
   assert.equal(report.report.audit_type, 'ipcw_survival_subgroup_fairness');
   assert.equal(report.manifest.run_manifest.schema,'gdclens.run_manifest.v1');
   assert.equal(report.manifest.run_manifest.privacy.patient_level_rows_exported,false);
+  assert.equal(report.manifest.run_manifest.software.dependency_versions.vite,'5.4.21');
   assert.ok(report.report.group_columns.includes('ER'));
   assert.ok(report.report.group_columns.includes('age_band'));
   assert.ok(report.report.groups.some(g => g.columns.length === 2), 'pairwise subgroup intersection calculated');
@@ -399,6 +402,7 @@ await test('research lab: local preflight, survival methods, fairness, stress an
   assert.equal(report.schema,'gdclens.research_report.v3');
   assert.ok(report.cause_specific_cox.results.length>=2);
   assert.equal(report.provenance.run_manifest.schema,'gdclens.run_manifest.v1');
+  assert.equal(report.provenance.run_manifest.software.dependency_versions.vite,'5.4.21');
   assert.ok(report.provenance.input.sha256);
   assert.ok(report.provenance.model.bundled_reference.sha256);
   assert.equal(report.provenance.model.audited_model_artifact_sha256,null);
