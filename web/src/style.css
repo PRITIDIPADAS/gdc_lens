@@ -556,7 +556,9 @@ a:hover { color: var(--hema); }
   :root:not([data-theme="light"]) .btn.primary { color: #251610; }
 }
 .btn.primary:hover { filter: none; background: color-mix(in srgb, var(--eosin) 88%, var(--ink)); }
-.btn.quiet { color: var(--eosin); }
+.btn.quiet { color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; }
+.quiet:not(.btn) { color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; }
+.quiet:hover { color: var(--ink); }
 .chip { border-radius: 3px; }
 .seg { border-radius: 3px; }
 .seg button[aria-checked="true"] { background: var(--hema); color: #fff; }

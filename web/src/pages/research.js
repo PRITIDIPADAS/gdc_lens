@@ -26,7 +26,7 @@ export async function render(root) {
   const file=h('input',{id:'research-file',type:'file',accept:'.csv,text/csv'});
   const status=h('p',{id:'research-file-status',class:'small ink2',role:'status',text:'Choose a de-identified CSV. The file stays in this browser tab.'});
   const controls=h('div',{class:'panel stack'},
-    h('h3',{text:'1. Load a research CSV'}),
+    h('h2',{text:'Load a research CSV'}),
     h('label',{class:'field'},h('span',{text:'De-identified patient-level CSV'}),file),
     status,
     h('div',{class:'grid2'},
@@ -50,7 +50,7 @@ export async function render(root) {
   );
 
   const runActions=h('div',{class:'panel stack'},
-    h('h3',{text:'2. Research analyses'}),
+    h('h2',{text:'Research analyses'}),
     h('div',{class:'grid2'},
       h('div',{class:'stack'},h('b',{text:'Competing risks'}),h('p',{class:'small ink2',text:'Aalen–Johansen cumulative incidence. Competing causes remain events, not censoring.'}),h('button',{class:'btn',type:'button',text:'Calculate cumulative incidence',onclick:runCompeting})),
       h('div',{class:'stack'},h('b',{text:'Censoring-aware conformal lower bounds'}),h('p',{class:'small ink2',text:'Focused general-right-censoring calibration. Requires out-of-sample observation propensities and candidate bounds from a separately trained survival model.'}),h('button',{class:'btn',type:'button',text:'Calibrate survival lower bounds',onclick:runConformal})),
@@ -60,7 +60,7 @@ export async function render(root) {
   );
 
   const reportPanel=h('div',{class:'panel stack'},
-    h('h3',{text:'3. Reproducible report studio'}),
+    h('h2',{text:'Reproducible report studio'}),
     h('p',{class:'small ink2',text:'Exports include the schema, dataset SHA-256, model identifier/checksum when provided, analysis settings, software information and result summaries. Raw rows and patient identifiers are never embedded.'}),
     field('Model identifier / version','r-model-id','GDC-Lens-research-model-v2'),
     h('div',{class:'row wrap'},

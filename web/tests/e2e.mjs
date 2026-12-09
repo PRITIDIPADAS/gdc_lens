@@ -401,7 +401,7 @@ await test('rapid route changes never mount a stale asynchronous page', async pa
     };
   });
 
-  await page.goto(BASE);
+  await page.goto(BASE + '#/predict');
   await page.waitForFunction(() => window.__gdcLensModelRequestStarted === true);
   await page.evaluate(() => { location.hash = '#/evidence'; });
   await page.getByRole('heading', { name: 'What the evidence shows', level: 1 }).waitFor({ timeout: 30000 });
