@@ -422,7 +422,10 @@ def _one_stress_replicate(rng, *, n, horizon, scenario):
         censor_time = rng.exponential(censor_scale, n)
     followup = np.minimum(event_time, censor_time)
     event = (event_time <= censor_time).astype(int)
-    training_hazard = 0.012 * np.exp(0.65*x)
+    missing = (rng.random(n) < (0.15 + 0.45 / (1 + np.exp(-x)))) if scenario == "missingness_shift" else np.zeros(n, dtype=bool)
+    model_x = x.copy()
+    model_x[missing] = 0.0
+    training_hazard = 0.012 * np.exp(0.65*model_x)
     predicted = 1.0 - np.exp(-training_hazard*horizon)
     true_risk = 1.0 - np.exp(-hazard*horizon)
     true_mean = float(np.mean(true_risk))
@@ -441,6 +444,7 @@ def _one_stress_replicate(rng, *, n, horizon, scenario):
         "td_auc": float(auc),
         "censoring_fraction": float(np.mean(event == 0)),
         "known_horizon_fraction": float(np.mean(((event == 1)&(followup <= horizon)) | (followup > horizon))),
+        "feature_missingness_fraction": float(np.mean(missing)),
     }
 
 
@@ -487,5 +491,69 @@ def run_transport_stress_test(*, scenarios=None, n=1200, replicates=100, horizon
             "Monte Carlo quantiles describe simulation variability, not confidence intervals for a real population.",
             "Informative censoring is deliberately included to expose the failure of marginal censoring corrections.",
             "Risk transport scenarios preserve a fixed prediction rule while changing the data-generating process.",
+        ],
+    }
+
+
+def cause_specific_cox(frame, *, time_col, status_col, covariate_columns, causes=None):
+    """Fit cause-specific Cox models; competing causes are censored at their event time.
+
+    This estimates cause-specific hazards, not the Fine-Gray subdistribution hazard.
+    Categorical covariates must be one-hot encoded by the analyst before fitting.
+    """
+    from . import cox
+
+    columns = list(covariate_columns)
+    required = [time_col, status_col, *columns]
+    missing = [c for c in required if c not in frame]
+    if missing:
+        raise ValueError(f"missing columns: {missing}")
+    if not columns:
+        raise ValueError("at least one numeric or one-hot covariate is required")
+    time = pd.to_numeric(frame[time_col], errors="raise").to_numpy(float)
+    if not np.isfinite(time).all() or (time < 0).any():
+        raise ValueError("follow-up time must be finite and non-negative")
+    status = frame[status_col].astype(str).str.strip()
+    censor_tokens = {"0", "0.0", "censored", "alive", "none", ""}
+    observed = sorted(set(status) - censor_tokens)
+    selected = list(map(str, causes)) if causes is not None else observed
+    if not selected or any(c not in observed for c in selected):
+        raise ValueError("requested event causes are not all present in the status column")
+    X = frame[columns].apply(pd.to_numeric, errors="raise").to_numpy(float)
+    if not np.isfinite(X).all():
+        raise ValueError("covariates must be finite; encode missingness explicitly before fitting")
+    results = []
+    for cause in selected:
+        event = (status.to_numpy() == cause).astype(int)
+        if event.sum() < 2:
+            results.append({"cause": cause, "status": "NOT_ESTIMABLE_FEWER_THAN_TWO_CAUSE_EVENTS",
+                            "n": len(frame), "events": int(event.sum()), "coefficients": []})
+            continue
+        model = cox.fit(X, time, event)
+        coefficients = []
+        for j, name in enumerate(columns):
+            beta = float(model.beta[j])
+            se = float(model.se[j]) if len(model.se) > j and np.isfinite(model.se[j]) else None
+            coefficients.append({
+                "feature": name, "log_hazard_ratio": beta,
+                "hazard_ratio": float(np.exp(beta)),
+                "standard_error": se,
+                "hr_95_lower": float(np.exp(beta-1.96*se)) if se is not None else None,
+                "hr_95_upper": float(np.exp(beta+1.96*se)) if se is not None else None,
+            })
+        results.append({
+            "cause": cause, "status": "FITTED", "n": len(frame),
+            "cause_events": int(event.sum()), "competing_events_censored": int(((status != cause) & (~status.isin(censor_tokens))).sum()),
+            "coefficients": coefficients, "log_likelihood": float(model.loglik),
+        })
+    return {
+        "method": "cause-specific Cox proportional hazards",
+        "results": results,
+        "interpretation": [
+            "Each model estimates the instantaneous cause-specific hazard among people still event-free.",
+            "Competing events are censored at their occurrence for this cause-specific hazard estimand.",
+            "Cause-specific hazard ratios are not cumulative-incidence ratios and do not replace Aalen-Johansen estimates.",
+            "This is not a Fine-Gray subdistribution-hazard model.",
+            "Proportional hazards, correct event coding, independent censoring and prespecified covariate coding remain necessary.",
         ],
     }

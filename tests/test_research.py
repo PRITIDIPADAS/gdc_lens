@@ -100,7 +100,7 @@ def test_focused_general_right_censoring_conformal_calibration():
     assert result["selected_tau"] is not None
     assert result["n_observed_events"] == 4
     assert result["weight_effective_sample_size"] > 0
-    assert "condition on" in result["validity_interpretation"]
+    assert "conditional independent censoring" in result["validity_interpretation"]
 
 
 def test_focused_conformal_rejects_non_monotone_candidate_bounds():
@@ -120,3 +120,34 @@ def test_transport_stress_test_is_deterministic_and_returns_all_scenarios():
     assert first["scenario_count"] == 2
     assert all("true_population_risk" in x["summary"] for x in first["results"])
     assert "synthetic" in first["interpretation"][0]
+
+
+def test_cause_specific_cox_reports_competing_events_and_separate_causes():
+    rng = np.random.default_rng(2026)
+    n = 500
+    x = rng.normal(size=n)
+    h1 = .012 * np.exp(.4*x)
+    h2 = .008 * np.exp(-.2*x)
+    e1 = rng.exponential(1/h1)
+    e2 = rng.exponential(1/h2)
+    censor = rng.exponential(100, n)
+    time = np.minimum.reduce([e1, e2, censor])
+    status = np.where((e1 <= e2) & (e1 <= censor), "breast", np.where((e2 < e1) & (e2 <= censor), "other", "0"))
+    frame = pd.DataFrame({"time_months":time,"status":status,"x":x})
+    from gdclens.research import cause_specific_cox
+    result = cause_specific_cox(frame,time_col="time_months",status_col="status",covariate_columns=["x"])
+    assert result["method"] == "cause-specific Cox proportional hazards"
+    assert {x["cause"] for x in result["results"]} == {"breast","other"}
+    assert all(x["status"] == "FITTED" for x in result["results"])
+    assert all("hazard_ratio" in x["coefficients"][0] for x in result["results"])
+
+
+def test_stress_missingness_scenario_changes_missingness_summary():
+    from gdclens.research import run_transport_stress_test
+    report = run_transport_stress_test(
+        scenarios=["baseline","missingness_shift"], n=300, replicates=12, seed=991
+    )
+    baseline = report["results"][0]["summary"]["feature_missingness_fraction"]["mean"]
+    shifted = report["results"][1]["summary"]["feature_missingness_fraction"]["mean"]
+    assert baseline == 0
+    assert shifted > .1
