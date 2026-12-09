@@ -196,7 +196,7 @@ function predictionsCsv(pts, A, grid, rr) {
   const lines = [head.join(',')];
   pts.forEach((p, i) => {
     lines.push([p.row, p.age.toFixed(1), p.T, p.N, p.ER, p.PR, p.HER2, p.time.toFixed(2), p.event, f(A.risk[36][i]), f(A.risk[60][i]), f(A.risk[120][i]), f(A.local[36][i]), f(A.local[60][i]), f(A.local[120][i]),
-      ...(grid ? [grid.verdict_labels[grid.verdict[gridIndex(p)]]] : []), A.risk[36][i] <= lam ? 'yes' : 'no', A.local[36][i] <= lam ? 'yes' : 'no'].join(','));
+      ...(grid ? [VERDICT_LABEL[grid.verdict_labels[grid.verdict[gridIndex(p)]]] || grid.verdict_labels[grid.verdict[gridIndex(p)]]] : []), A.risk[36][i] <= lam ? 'yes' : 'no', A.local[36][i] <= lam ? 'yes' : 'no'].join(','));
   });
   return lines.join('\n');
 }
@@ -265,7 +265,7 @@ export async function render(root) {
         A.ok[36] ? h('div', { class: 'stack' }, h('h3', { text: '5% target-risk threshold' }), h('p', { class: 'ink2', style: { maxWidth: '74ch' }, text: 'A patient is in the below-threshold group when predicted 3-year risk is at or below the threshold, which was chosen on the six training sites rather than your data. The target criterion is met when the upper one-sided 95% bound of observed mortality in this group is at or below the selected target.' }), ruleTable(rr)) : null),
       section('export', 'Take the results with you', 'Everything above is computed on this computer. These files are created here and are not sent anywhere.',
         h('div', { class: 'row' }, dlReport, dlCsv, h('button', { class: 'btn', type: 'button', text: 'Print or save as PDF', onclick: () => window.print() }), h('button', { class: 'btn quiet', type: 'button', text: 'Remove the data from this page', onclick: remove })),
-        h('p', { class: 'small ink2', style: { maxWidth: '74ch' }, text: 'The predictions file has one row per patient with 3, 5 and 10 year risks as published and with the local factor, the evidence verdict of the profile and whether the patient is below the selected risk threshold. The local factor is estimated on all your patients, so check it on new patients before relying on it.' })));
+        h('p', { class: 'small ink2', style: { maxWidth: '74ch' }, text: 'The predictions file has one row per patient with 3, 5 and 10 year risks as published and with the local factor, the profile evidence band and whether the patient is below the selected risk threshold. The report includes cross-fitted evaluation of the local factor within this dataset; an independent cohort provides the next transportability check.' })));
 
     bootstrapUno(A.time, A.event, A.lp, A.tau, { onProgress: p => { bar.style.width = `${Math.round(p * 100)}%`; } }).then(({ sd }) => {
       if (me !== token) return;
