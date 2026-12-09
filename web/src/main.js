@@ -106,14 +106,14 @@ function installPageIndex(root) {
   const install = () => {
     if (root.querySelector('.page-index')) return true;
     const sections = [...root.querySelectorAll('section.section[id]')]
-      .map(section => ({ section, title: section.querySelector('.section-head h2')?.textContent?.trim() || '' }))
+      .map(section => ({ id: section.id, title: section.querySelector('.section-head h2')?.textContent?.trim() || '' }))
       .filter(item => item.title);
     const pageHead = root.querySelector('.page-head');
     if (!pageHead || sections.length < 4) return false;
-    const buttons = sections.map(({ section, title }) => h('button', {
+    const buttons = sections.map(({ id, title }) => h('button', {
       type: 'button',
       text: title,
-      onclick: () => section.scrollIntoView({ block: 'start', behavior: 'auto' }),
+      onclick: () => document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: 'auto' }),
     }));
     pageHead.after(h('nav', { class: 'page-index', 'aria-label': 'On this page' },
       h('span', { class: 'page-index-label', text: 'On this page' }), ...buttons));
