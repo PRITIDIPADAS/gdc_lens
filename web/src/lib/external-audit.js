@@ -206,6 +206,7 @@ function bootstrapSubgroupContrast(allRows, cfg, column, targetValue, referenceV
       interval_type: 'nominal percentile 95% bootstrap interval',
     };
     const estimate = observed[metric];
+    if (!Number.isFinite(estimate)) { intervals[metric] = null; pValues[metric] = null; continue; }
     const exceed = values.filter(value => Math.abs(value-estimate) >= Math.abs(estimate)).length;
     pValues[metric] = (exceed+1)/(values.length+1);
   }
