@@ -181,7 +181,7 @@ function renderResults(host, report, conformal, density, featureShift, overallBi
         item.holm_adjusted_p_values?.[metric] ?? '',
       ]),
     ]),
-  ].map(row=>row.map(value=>'"'+String(value??'').replaceAll('"','""')+'"').join(',')).join('\\n');
+  ].map(row=>row.map(value=>'"'+String(value??'').replaceAll('"','""')+'"').join(',')).join('\n');
   const disparityButton = h('button',{class:'btn quiet',type:'button',text:'Download multiplicity-adjusted disparity contrasts (CSV)',onclick:()=>download('gdc_lens_subgroup_disparity_contrasts.csv',disparityCsv,'text/csv;charset=utf-8')});
   const disparitySection = section('fairness-disparities','Within-variable subgroup disparity contrasts',
     'Each selected variable is analysed separately. The largest observed category is the deterministic reference. Intersections remain visible in the subgroup atlas but are not mixed into these contrasts.',
@@ -201,7 +201,7 @@ function renderResults(host, report, conformal, density, featureShift, overallBi
     ...report.groups.flatMap(group=>(group.decision_curve||[]).map(point=>[
       group.group,group.n,point.threshold,point.net_benefit_model,point.net_benefit_treat_all,point.net_benefit_treat_none,
     ])),
-  ].map(row=>row.map(value=>'"'+String(value??'').replaceAll('"','""')+'"').join(',')).join('\\n');
+  ].map(row=>row.map(value=>'"'+String(value??'').replaceAll('"','""')+'"').join(',')).join('\n');
   const curveButton = h('button',{class:'btn quiet',type:'button',text:'Download subgroup decision curves (CSV)',onclick:()=>download('gdc_lens_subgroup_decision_curves.csv',curveCsv,'text/csv;charset=utf-8')});
   const decisionCurveSection = section('fairness-decision-curves','Subgroup decision curves',
     'Group-level Kaplan–Meier net benefit is evaluated over a fixed threshold grid. It is shown beside treat-all and treat-none strategies; censoring assumptions apply within each subgroup.',
@@ -230,7 +230,7 @@ function renderResults(host, report, conformal, density, featureShift, overallBi
       group.group,group.status,group.current_patients,group.current_known_status,group.events,group.nonevents,
       group.projected_total_patients ?? '',group.additional_patients ?? '',group.projected_centres ?? '',group.additional_centres ?? '',
     ]),
-  ].map(row=>row.map(value=>'"'+String(value??'').replaceAll('"','""')+'"').join(',')).join('\\n');
+  ].map(row=>row.map(value=>'"'+String(value??'').replaceAll('"','""')+'"').join(',')).join('\n');
   const precisionButton = h('button',{class:'btn quiet',type:'button',text:'Download precision-planning table (CSV)',onclick:()=>download('gdc_lens_subgroup_precision_plan.csv',precisionCsv,'text/csv;charset=utf-8')});
   const precisionSection = section('fairness-precision-plan','Approximate subgroup precision planning',
     'A conservative binomial reference for 95% interval half-widths. It uses the worst-case event proportion, the observed known-status and event mix, and an explicit centre design-effect assumption.',
