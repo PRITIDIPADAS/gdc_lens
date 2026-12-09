@@ -2,7 +2,7 @@ import { h, fmt, download } from '../lib/dom.js';
 import { section, note, table, preflightPanel } from '../lib/ui.js';
 import { figure, xy, SERIES } from '../lib/charts.js';
 import { parseCsv, auditSurvivalSubgroups, calibrationBins, splitConformal, calibrationUpdateLab, profileDensitySupport, compareFeatureDistributions } from '../lib/external-audit.js';
-import { sharedCsvPreflight } from '../lib/intake.js';
+import { sharedCsvPreflight, retainMissingSubgroups } from '../lib/intake.js';
 import { recordPortfolioResult, removePortfolioResult } from '../lib/portfolio.js';
 import { createRunManifest } from '../lib/manifest.js';
 
@@ -328,12 +328,7 @@ export async function render(root){
         try{if(!rows)throw new Error('Load a prediction CSV first.');removePortfolioResult('fairness');const cfg={riskCol:document.getElementById('f-risk').value.trim(),timeCol:document.getElementById('f-time').value.trim(),eventCol:document.getElementById('f-event').value.trim(),groupCols:document.getElementById('f-groups').value.split(',').map(x=>x.trim()).filter(Boolean),clusterCol:document.getElementById('f-cluster').value.trim(),horizon:Number(document.getElementById('f-horizon').value),minN:Number(document.getElementById('f-min-n').value),minEvents:Number(document.getElementById('f-min-e').value),minNonevents:Number(document.getElementById('f-min-c').value),dcaThreshold:Number(document.getElementById('f-dca').value),heldOut:document.getElementById('f-held').checked,bootstrapReplicates:Number(document.getElementById('f-bootstrap').value),minClusters:8,calibrationBins:Number(document.getElementById('f-bins').value)};if(!Number.isFinite(cfg.horizon)||cfg.horizon<=0)throw new Error('Horizon must be positive.');if(!Number.isInteger(cfg.bootstrapReplicates)||cfg.bootstrapReplicates<50)throw new Error('Use at least 50 centre bootstrap replicates for percentile intervals.');if(!Number.isInteger(cfg.calibrationBins)||cfg.calibrationBins<2||cfg.calibrationBins>rows.length)throw new Error('Calibration bins must be a whole number from 2 through the number of input records.');const intake=refreshPreflight();if(intake?.status==='BLOCKED')throw new Error('Resolve the blocked shared CSV preflight before running this audit.');
           const sourceTimeColumn=cfg.timeCol,timeUnit=wrap.querySelector('#f-unit').value,monthColumn='__gdclens_followup_months';
           const timeFactor=timeUnit==='days'?1/30.4375:timeUnit==='years'?12:1;
-          const missingGroupLabel='Missing / not reported';
-          const analysisRows=rows.map(row=>{
-            const copy={...row,[monthColumn]:Number(row[sourceTimeColumn])*timeFactor};
-            for(const column of cfg.groupCols) if(!String(copy[column]??'').trim()) copy[column]=missingGroupLabel;
-            return copy;
-          });
+          const analysisRows=retainMissingSubgroups(rows,cfg.groupCols).map(row=>({...row,[monthColumn]:Number(row[sourceTimeColumn])*timeFactor}));
           cfg.timeCol=monthColumn;
           const report=auditSurvivalSubgroups(analysisRows,cfg);const overallBins=calibrationBins(analysisRows,cfg,cfg.calibrationBins);let conformal=null;if(analysisRows.some(r=>r.split))conformal=splitConformal(analysisRows,cfg);const calibrationLab=calibrationUpdateLab(analysisRows,cfg);let density=null,featureShift=null;if(reference){try{const d=profileDensitySupport(reference,rows);density={n_reference:reference.length,low:d.filter(x=>x.density_status==='LOW_TRAINING_DENSITY').length,unseen:d.filter(x=>x.density_status==='UNSEEN_CATEGORY').length};featureShift=compareFeatureDistributions(reference,rows);}catch(e){density={error:String(e.message||e),n_reference:reference.length,low:0,unseen:0};}}const runManifest=createRunManifest({
             route:'fairness',engine:'browser-local external survival audit',sourceKind:inputMeta?.source||'unknown',
