@@ -2,15 +2,19 @@ const STORAGE_KEY = 'gdclens.portfolio.v1';
 let memoryResults = [];
 
 function cleanValue(value, depth = 0) {
-  if (depth > 4) return null;
+  if (depth > 4) return undefined;
   if (value == null || typeof value === 'boolean') return value;
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
   if (typeof value === 'string') return value.slice(0, 500);
-  if (Array.isArray(value)) return value.slice(0, 30).map(item => cleanValue(item, depth + 1));
+  if (Array.isArray(value)) {
+    // Aggregate reports may contain short note/tag lists, never arrays of patient-like objects.
+    if (value.some(item => item && typeof item === 'object')) return undefined;
+    return value.slice(0, 30).map(item => cleanValue(item, depth + 1)).filter(item => item !== undefined);
+  }
   if (typeof value === 'object') {
     const output = {};
     for (const [key, child] of Object.entries(value)) {
-      if (/patient_id|subject_id|direct_identifier|email|phone|address|birth|mrn|passport|national_id|raw|records|rows|patient_list|predictions_csv|source_file|file_name|uploaded_file/i.test(key)) continue;
+      if (/(patient[_-]?(id|name|email)|subject|direct_identifier|email|phone|address|birth|dob|mrn|passport|national_id|raw|source_file|file_name|uploaded_file|prediction_rows|patient_rows|patient_records|profile_inputs|(^|_)(record|records|row|rows|prediction|predictions|profile|profiles)(_|$))/i.test(key)) continue;
       const safe = cleanValue(child, depth + 1);
       if (safe !== undefined) output[key] = safe;
     }
