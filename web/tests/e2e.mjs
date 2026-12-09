@@ -362,6 +362,7 @@ await test('hospital: example file, report and predictions download', async page
   assert.equal(lines.length, 1501, 'header plus 1,500 patients');
   await page.click('button:has-text("Remove the data from this page")');
   assert.equal(await page.locator('button:has-text("Download the report")').count(), 0);
+  assert.equal(await page.getByRole('navigation', { name: 'On this page' }).count(), 0, 'contents links are removed with their local results');
   await page.click('button:has-text("Use the example file")');
   await page.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('Download the report')); return b && !b.disabled; }, null, { timeout: 60000 });
   await contents.getByRole('button', { name: 'Does the ranking hold up?', exact: true }).click();
