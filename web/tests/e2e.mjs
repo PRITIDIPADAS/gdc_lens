@@ -584,12 +584,68 @@ await test('Research Lab jump access reaches every analysis and report without c
   }, null, { timeout: 8000 });
 });
 
+await test('dossier navigation keeps page contents visible and removes stacked overlays', async page => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await go(page, 'evidence');
+
+  const masthead = page.locator('#top > .top-in');
+  const routeBand = page.locator('#top > .nav-band');
+  const routeNav = page.getByRole('navigation', { name: 'Sections' });
+  assert.equal(await masthead.count(), 1, 'brand and utility controls have their own masthead row');
+  assert.equal(await routeBand.count(), 1, 'route navigation has a separate row');
+  const geometry = await page.evaluate(() => {
+    const head = document.querySelector('#top > .top-in').getBoundingClientRect();
+    const band = document.querySelector('#top > .nav-band').getBoundingClientRect();
+    const nav = document.querySelector('#top .nav');
+    return {
+      mastheadBottom: head.bottom,
+      routeBandTop: band.top,
+      routeColumns: getComputedStyle(nav).gridTemplateColumns.split(' ').length,
+      topPosition: getComputedStyle(document.querySelector('#top')).position,
+    };
+  });
+  assert.equal(geometry.routeColumns, 9, 'all routes are laid out in one quiet desktop index');
+  assert.ok(geometry.routeBandTop >= geometry.mastheadBottom - 1, 'navigation never covers the masthead');
+  assert.equal(geometry.topPosition, 'relative', 'the global header is not sticky or fixed');
+
+  const index = page.getByRole('navigation', { name: 'On this page' });
+  assert.ok(await index.locator('button').count() >= 8, 'long evidence pages expose a contents index');
+  const routeBefore = await hash(page);
+  await index.getByRole('button', { name: 'The six sites', exact: true }).click();
+  await page.waitForFunction(() => {
+    const section = document.getElementById('sites');
+    if (!section) return false;
+    const rect = section.getBoundingClientRect();
+    return rect.top >= 0 && rect.top < 100;
+  }, null, { timeout: 8000 });
+  assert.equal(await hash(page), routeBefore, 'in-page navigation does not reset the active route');
+
+  const visibleFixedLayers = await page.evaluate(() => [...document.querySelectorAll('body *')]
+    .filter(el => {
+      const style = getComputedStyle(el), rect = el.getBoundingClientRect();
+      return style.position === 'fixed' && style.display !== 'none' && rect.width > 0 && rect.height > 0;
+    })
+    .map(el => el.id || el.className));
+  assert.deepEqual(visibleFixedLayers, [], 'no visible fixed panels or overlays sit above the page');
+
+  await go(page, 'predict');
+  const stickyLayers = await page.evaluate(() => ({
+    composer: getComputedStyle(document.querySelector('.composer')).position,
+    tableHeader: getComputedStyle(document.querySelector('.tbl thead th')).position,
+  }));
+  assert.equal(stickyLayers.composer, 'static', 'predictor controls remain in document flow');
+  assert.equal(stickyLayers.tableHeader, 'static', 'table headers do not form a second sticky layer');
+});
+
 await test('theme toggle flips the colour scheme', async page => {
   await go(page, 'predict');
+  const toggle = page.locator('button[aria-pressed]');
   const before = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  await page.click('button[aria-label="Switch colour theme"]');
+  const priorPressed = await toggle.getAttribute('aria-pressed');
+  await toggle.click();
   const attr = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
   assert.ok(attr === 'dark' || attr === 'light');
+  assert.notEqual(await toggle.getAttribute('aria-pressed'), priorPressed, 'theme button exposes its updated pressed state');
   const after = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   assert.notEqual(before, after);
 });
