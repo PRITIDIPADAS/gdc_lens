@@ -161,19 +161,25 @@ await test('hospital: a file missing a column is refused with a reason', async p
   fs.rmSync(f, { force: true });
 });
 
-await test('external fairness: synthetic predictions render subgroup metrics and export a report', async page => {
+await test('external fairness: synthetic predictions render intersectional calibration and row-level conformal exports', async page => {
   await go(page, 'fairness');
-  await page.click('button:has-text("Load synthetic example")');
-  await page.waitForSelector('text=/Loaded 900 synthetic rows/');
-  await page.click('button:has-text("Run subgroup fairness audit")');
-  await page.waitForSelector('#fairness-results h2:has-text("Results")', { timeout: 60000 });
+  await page.click('button:has-text("Load 900-row synthetic demonstration")');
+  await page.waitForSelector('text=/Synthetic demonstration loaded/');
+  await page.click('button:has-text("Run external-model evaluation")');
+  await page.waitForSelector('#fairness-results h2:has-text("External model evaluation")', { timeout: 60000 });
   assert.ok(await page.locator('#fairness-results table').count() >= 1, 'subgroup metric table visible');
-  assert.ok(await page.locator('#fairness-results').innerText().then(t => t.includes('Conformal prediction sets')), 'conformal results section is visible');
-  const [download] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Download JSON report")')]);
-  assert.equal(download.suggestedFilename(), 'gdc_lens_fairness_report.json');
+  assert.ok(await page.locator('#fairness-calibration table').count() >= 1, 'risk-bin calibration table visible');
+  assert.ok(await page.locator('#fairness-conformal').innerText().then(t => t.includes('Observed coverage')), 'conformal coverage is visible');
+  const [rowDownload] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Download row-level prediction sets")')]);
+  assert.equal(rowDownload.suggestedFilename(), 'gdc_lens_conformal_prediction_sets.csv');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Download complete JSON report")')]);
+  assert.equal(download.suggestedFilename(), 'gdc_lens_external_audit.json');
   const report = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
   assert.equal(report.report.audit_type, 'ipcw_survival_subgroup_fairness');
-  assert.ok(report.report.groups.length >= 2);
+  assert.ok(report.report.group_columns.includes('ER'));
+  assert.ok(report.report.group_columns.includes('age_band'));
+  assert.ok(report.report.groups.some(g => g.columns.length === 2), 'pairwise subgroup intersection calculated');
+  assert.ok(report.conformal.prediction_sets.length > 0, 'row-level conformal records exported');
 });
 
 await test('live GDC: reads the records and compares with the snapshot', async page => {
