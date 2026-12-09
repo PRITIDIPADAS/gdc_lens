@@ -289,8 +289,10 @@ await test('theme toggle flips the colour scheme', async page => {
 await test('chart tooltips remain inside the viewport and dismiss on scroll/navigation', async page => {
   await page.setViewportSize({ width: 390, height: 844 });
   await go(page, 'predict');
-  await page.waitForSelector('.mk', { timeout: 30000 });
-  await page.locator('.mk').last().hover();
+  await page.waitForSelector('svg.ch > rect[fill="transparent"]', { timeout: 30000 });
+  const hitArea = page.locator('svg.ch > rect[fill="transparent"]').last();
+  await hitArea.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'center' }));
+  await hitArea.hover();
   await page.waitForFunction(() => document.getElementById('tip') && !document.getElementById('tip').hidden);
   const tipBox = await page.locator('#tip').boundingBox();
   assert.ok(tipBox && tipBox.x >= 0 && tipBox.y >= 0, 'tooltip has a visible viewport position');
@@ -299,7 +301,8 @@ await test('chart tooltips remain inside the viewport and dismiss on scroll/navi
 
   await page.evaluate(() => window.scrollTo(0, 500));
   await page.waitForFunction(() => document.getElementById('tip').hidden, { timeout: 5000 });
-  await page.locator('.mk').first().hover();
+  await hitArea.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'center' }));
+  await hitArea.hover();
   await page.waitForFunction(() => !document.getElementById('tip').hidden);
   await page.evaluate(() => { location.hash = '#/methods'; });
   await page.waitForSelector('text=Methods and model evidence', { timeout: 30000 });
