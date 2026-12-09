@@ -136,8 +136,9 @@ await test('overview: judges see the central result, data and research boundarie
   assert.ok(await page.locator('text=1,175').count()>=1);
   assert.ok(await page.locator('text=Ranking travels better than the risk estimate.').count()>=1);
   assert.ok(await page.locator('text=This is retrospective evidence, not clinical validation.').count()>=1);
-  assert.ok(await page.locator('a[href="#/research"]').count()>=1);
-  assert.ok(await page.locator('a[href="#/methods"]').count()>=1);
+  for (const route of ['predict','evidence','labels','hospital','fairness','live','research','methods']) {
+    assert.equal(await page.locator('.overview-tools a[href="#/' + route + '"]').count(), 1, route + ' is linked from the overview index');
+  }
 });
 
 await test('installable app shell supports an offline research demo', async (page, context) => {
