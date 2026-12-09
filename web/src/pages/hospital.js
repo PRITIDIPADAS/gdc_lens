@@ -155,7 +155,7 @@ function ruleRows(res, A) {
 
 function ruleTable(rr) {
   const rows = rr.flatMap(r => [r.cells('Model as published', r.base), ...(r.local ? [r.cells('With the local factor', r.local)] : [])]);
-  return table(['Target', 'Threshold', 'Version', 'Reassured', 'Observed 3-year mortality', 'Upper 95% bound', 'Result'], rows, { caption: 'Safe-to-reassure rule applied to your patients', left: [2, 6] });
+  return table(['Target mortality', 'Risk threshold', 'Prediction version', 'Patients below threshold', 'Observed 3-year mortality', 'Upper 95% bound', 'Target status'], rows, { caption: 'Target-risk threshold applied to your patients', left: [2, 6] });
 }
 
 // ---------- downloads ----------
@@ -180,8 +180,8 @@ function reportText(name, rep, A, res, model, vc, rr, mixRows) {
   L.push('');
   if (A.bins) L.push('## Calibration groups', ...A.bins.map((b, i) => `- Group ${i + 1}: ${fmt.int(b.n)} patients, predicted ${fmt.pct(b.pred, 1)}, observed ${fmt.pct(b.obs, 1)} (${fmt.pct(b.lo, 1)} to ${fmt.pct(b.hi, 1)})`), '');
   if (A.ok[36]) {
-    L.push('## Safe-to-reassure rule');
-    rr.forEach(r => [['model as published', r.base], ['with the local factor', r.local]].forEach(([label, x]) => { if (x) L.push(`- Target ${fmt.pct(+r.a, 1)}, threshold ${fmt.pct(r.lam, 1)}, ${label}: ${fmt.int(x.n)} reassured, observed ${x.n >= 5 ? fmt.pct(x.est, 1) : 'n/a'}, ${ruleStatus(x, +r.a)}`); }));
+    L.push('## Target-risk threshold analysis');
+    rr.forEach(r => [['model as published', r.base], ['with the local factor', r.local]].forEach(([label, x]) => { if (x) L.push(`- Target ${fmt.pct(+r.a, 1)}, threshold ${fmt.pct(r.lam, 1)}, ${label}: ${fmt.int(x.n)} below-threshold group, observed ${x.n >= 5 ? fmt.pct(x.est, 1) : 'n/a'}, ${ruleStatus(x, +r.a)}`); }));
     L.push('');
   }
   if (vc) L.push('## Evidence behind the profiles', ...vc.map(v => `- ${v.label}: ${fmt.int(v.n)} patients (${fmt.pct(v.share, 0)})`), '');
@@ -191,7 +191,7 @@ function reportText(name, rep, A, res, model, vc, rr, mixRows) {
 
 function predictionsCsv(pts, A, grid, rr) {
   const lam = rr[0].lam;
-  const head = ['row', 'age', 'pT', 'pN', 'ER', 'PR', 'HER2', 'time_months', 'event', 'risk_3y', 'risk_5y', 'risk_10y', 'risk_3y_local', 'risk_5y_local', 'risk_10y_local', ...(grid ? ['evidence'] : []), 'reassured_5pct', 'reassured_5pct_local'];
+  const head = ['row', 'age', 'pT', 'pN', 'ER', 'PR', 'HER2', 'time_months', 'event', 'risk_3y', 'risk_5y', 'risk_10y', 'risk_3y_local', 'risk_5y_local', 'risk_10y_local', ...(grid ? ['evidence'] : []), 'below_5pct_target', 'below_5pct_target_local'];
   const f = v => v.toFixed(4);
   const lines = [head.join(',')];
   pts.forEach((p, i) => {
@@ -262,10 +262,10 @@ export async function render(root) {
         h('div', { class: 'cols-2' }, A.bins ? calibrationFigure(A) : note('A 36-month calibration plot is not available for this follow-up profile.'), levelPanel(res, A))),
       section('correction', 'After a local correction', 'One number, estimated from your own deaths, rescales the model\'s risks. Each patient is scored with a factor estimated on the other patients only (five folds), so the result is not flattered by fitting and scoring on the same data.',
         A.cv ? correctionTable(A) : note('The local correction table requires at least 10 deaths and follow-up through 36 months; this file does not meet both display criteria.'),
-        A.ok[36] ? h('div', { class: 'stack' }, h('h3', { text: 'Safe-to-reassure rule' }), h('p', { class: 'ink2', style: { maxWidth: '74ch' }, text: 'A patient is reassured when the predicted 3-year risk is at or below the threshold, which was chosen on the six training sites and not on your data. Within target means the upper one-sided 95% bound of the observed mortality among reassured patients is at or below the target.' }), ruleTable(rr)) : null),
+        A.ok[36] ? h('div', { class: 'stack' }, h('h3', { text: '5% target-risk threshold' }), h('p', { class: 'ink2', style: { maxWidth: '74ch' }, text: 'A patient is in the below-threshold group when predicted 3-year risk is at or below the threshold, which was chosen on the six training sites rather than your data. The target criterion is met when the upper one-sided 95% bound of observed mortality in this group is at or below the selected target.' }), ruleTable(rr)) : null),
       section('export', 'Take the results with you', 'Everything above is computed on this computer. These files are created here and are not sent anywhere.',
         h('div', { class: 'row' }, dlReport, dlCsv, h('button', { class: 'btn', type: 'button', text: 'Print or save as PDF', onclick: () => window.print() }), h('button', { class: 'btn quiet', type: 'button', text: 'Remove the data from this page', onclick: remove })),
-        h('p', { class: 'small ink2', style: { maxWidth: '74ch' }, text: 'The predictions file has one row per patient with 3, 5 and 10 year risks as published and with the local factor, the evidence verdict of the profile and whether the rule reassures the patient. The local factor is estimated on all your patients, so check it on new patients before relying on it.' })));
+        h('p', { class: 'small ink2', style: { maxWidth: '74ch' }, text: 'The predictions file has one row per patient with 3, 5 and 10 year risks as published and with the local factor, the evidence verdict of the profile and whether the patient is below the selected risk threshold. The local factor is estimated on all your patients, so check it on new patients before relying on it.' })));
 
     bootstrapUno(A.time, A.event, A.lp, A.tau, { onProgress: p => { bar.style.width = `${Math.round(p * 100)}%`; } }).then(({ sd }) => {
       if (me !== token) return;
