@@ -100,11 +100,12 @@ These are research-validity requirements, not interface restrictions to remove.
 
 ## Release verification
 
-- The preceding v1.1 research-workbench commit passed Python, JavaScript and Playwright checks; the current shared-intake and portfolio additions require the new CI run below to finish successfully before merge.
+- Latest PR CI: [run 48412249273](https://github.com/PRITIDIPADAS/gdc_lens/actions/runs/48412249273) completed successfully on commit `0da2a7ce974520acd85250d4b8af6ca0e5a08a80` (9 December 2026). Python: 51 passed; JavaScript: 77 passed, 0 failed; Vite production build: success; Playwright: 27 of 27 passed; deploy skipped because this is a pull request.
 - New Node tests cover shared intake mapping, invalid statuses/probabilities, aggregate-summary detection, explicit missing-subgroup retention, identifier-value exclusion, common manifest metadata, portfolio sanitisation/exports, subgroup disparities/decision curves and cause-specific Cox parity against a shared Python/JavaScript fixture.
-- New Playwright tests exercise the Hospital/Fairness shared preflight panels, cross-page aggregate portfolio exports, common manifests, predictor profile comparison and explanation download. The cross-page portfolio test asserts that the six-site cohort, six held-out site estimates and 36-month censoring-bias table appear as aggregate attachments.
+- New Playwright tests exercise the Hospital/Fairness shared preflight panels, cross-page aggregate portfolio exports, common manifests, predictor profile comparison and explanation download, Research Lab jump access, the three-column evidence ledger at desktop/tablet/phone widths, phone navigation and no-sideways-scroll checks. The cross-page portfolio test asserts that the six-site cohort, six held-out site estimates and 36-month censoring-bias table appear as aggregate attachments.
+- The latest axe sweep found no automated accessibility violations across the nine routes in light and dark themes at desktop and phone widths.
 - Source review and tests do not replace independent methodology review or prospective validation.
-- A separate daily-maintenance workflow has previously reported an owner-PR `startup_failure` with no job logs; its cause is not established by the available workflow results.
+- The separate daily-maintenance workflow has previously reported an owner-PR `startup_failure` with no job logs; this is not the CI/deploy workflow used as the PR release gate, and its cause remains unestablished.
 
 ## Reproducible checks
 
