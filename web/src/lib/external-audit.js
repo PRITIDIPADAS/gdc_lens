@@ -384,3 +384,78 @@ export function profileDensitySupport(reference, query, lowerTail = .01) {
     };
   });
 }
+
+
+export function compareFeatureDistributions(reference, evaluation) {
+  if (!Array.isArray(reference) || !reference.length || !Array.isArray(evaluation) || !evaluation.length) {
+    throw new Error('Training-reference and evaluation cohorts must both contain records.');
+  }
+  const required = ['age', 'T', 'N', 'ER', 'PR', 'HER2'];
+  for (const name of required) {
+    if (!(name in reference[0]) || !(name in evaluation[0])) {
+      throw new Error('Both cohorts must contain the feature column: ' + name);
+    }
+  }
+  const numericValues = rows => rows.map((row, index) => {
+    const value = Number(row.age);
+    if (!Number.isFinite(value)) throw new Error('Age must be numeric in both cohorts (row ' + (index + 2) + ').');
+    return value;
+  });
+  const trainAge = numericValues(reference), evalAge = numericValues(evaluation);
+  const mean = values => values.reduce((sum, x) => sum + x, 0) / values.length;
+  const variance = values => values.length > 1
+    ? values.reduce((sum, x) => sum + (x - mean(values)) ** 2, 0) / (values.length - 1)
+    : 0;
+  const trainMean = mean(trainAge), evalMean = mean(evalAge);
+  const trainSd = Math.sqrt(variance(trainAge)), evalSd = Math.sqrt(variance(evalAge));
+  const pooledSd = Math.sqrt(((trainAge.length - 1) * trainSd ** 2 + (evalAge.length - 1) * evalSd ** 2) /
+    Math.max(1, trainAge.length + evalAge.length - 2));
+  const rows = [{
+    feature: 'age',
+    type: 'continuous',
+    training_n: trainAge.length,
+    evaluation_n: evalAge.length,
+    training_summary: { mean: trainMean, sd: trainSd },
+    evaluation_summary: { mean: evalMean, sd: evalSd },
+    standardized_mean_difference: pooledSd > 0 ? (evalMean - trainMean) / pooledSd : null,
+    metric: 'standardized_mean_difference',
+    interpretation: 'Mean difference divided by pooled standard deviation; descriptive covariate-shift measure.',
+  }];
+  const categorical = ['T', 'N', 'ER', 'PR', 'HER2'];
+  for (const feature of categorical) {
+    const key = row => String(row[feature] ?? '__MISSING__').trim() || '__MISSING__';
+    const trainCounts = new Map(), evalCounts = new Map();
+    for (const row of reference) trainCounts.set(key(row), (trainCounts.get(key(row)) || 0) + 1);
+    for (const row of evaluation) evalCounts.set(key(row), (evalCounts.get(key(row)) || 0) + 1);
+    const levels = [...new Set([...trainCounts.keys(), ...evalCounts.keys()])].sort();
+    const p = levels.map(level => (trainCounts.get(level) || 0) / reference.length);
+    const q = levels.map(level => (evalCounts.get(level) || 0) / evaluation.length);
+    let js = 0, tv = 0;
+    for (let i = 0; i < levels.length; i++) {
+      const mid = (p[i] + q[i]) / 2;
+      if (p[i] > 0) js += .5 * p[i] * Math.log2(p[i] / mid);
+      if (q[i] > 0) js += .5 * q[i] * Math.log2(q[i] / mid);
+      tv += .5 * Math.abs(p[i] - q[i]);
+    }
+    const unseen = levels.filter(level => (trainCounts.get(level) || 0) === 0 && (evalCounts.get(level) || 0) > 0);
+    rows.push({
+      feature,
+      type: 'categorical',
+      training_n: reference.length,
+      evaluation_n: evaluation.length,
+      training_prevalence: Object.fromEntries(levels.map((level, i) => [level, p[i]])),
+      evaluation_prevalence: Object.fromEntries(levels.map((level, i) => [level, q[i]])),
+      total_variation_distance: tv,
+      jensen_shannon_distance: Math.sqrt(Math.max(0, js)),
+      unseen_levels: unseen,
+      metric: 'total_variation_and_jensen_shannon_distance',
+      interpretation: 'Distributional distance on observed category proportions; descriptive and not a clinical action threshold.',
+    });
+  }
+  return {
+    n_training: reference.length,
+    n_evaluation: evaluation.length,
+    features: rows,
+    methodology: 'Age standardized mean difference; categorical total variation distance and square-root Jensen-Shannon divergence using base-2 logarithms.',
+  };
+}
