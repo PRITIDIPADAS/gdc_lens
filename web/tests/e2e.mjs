@@ -339,6 +339,17 @@ await test('hospital: example file, report and predictions download', async page
   await go(page, 'hospital');
   await page.click('button:has-text("Use the example file")');
   await page.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('Download the report')); return b && !b.disabled; }, null, { timeout: 60000 });
+  const contents = page.getByRole('navigation', { name: 'On this page' });
+  await contents.getByRole('button', { name: 'Does the ranking hold up?', exact: true }).waitFor({ timeout: 10000 });
+  const routeBefore = await hash(page);
+  await contents.getByRole('button', { name: 'Does the ranking hold up?', exact: true }).click();
+  await page.waitForFunction(() => {
+    const section = document.getElementById('ranking');
+    if (!section) return false;
+    const rect = section.getBoundingClientRect();
+    return rect.top >= 0 && rect.top < 110;
+  }, null, { timeout: 8000 });
+  assert.equal(await hash(page), routeBefore, 'Hospital contents navigation does not change the route');
   const [d1] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Download the report")')]);
   assert.equal(d1.suggestedFilename(), 'gdc_lens_local_check.md');
   const text = fs.readFileSync(await d1.path(), 'utf8');
@@ -351,6 +362,13 @@ await test('hospital: example file, report and predictions download', async page
   assert.equal(lines.length, 1501, 'header plus 1,500 patients');
   await page.click('button:has-text("Remove the data from this page")');
   assert.equal(await page.locator('button:has-text("Download the report")').count(), 0);
+  await page.click('button:has-text("Use the example file")');
+  await page.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('Download the report')); return b && !b.disabled; }, null, { timeout: 60000 });
+  await contents.getByRole('button', { name: 'Does the ranking hold up?', exact: true }).click();
+  await page.waitForFunction(() => {
+    const section = document.getElementById('ranking');
+    return !!section && section.getBoundingClientRect().top >= 0 && section.getBoundingClientRect().top < 110;
+  }, null, { timeout: 8000 });
 });
 
 await test('hospital: a file missing a column is refused with a reason', async page => {
