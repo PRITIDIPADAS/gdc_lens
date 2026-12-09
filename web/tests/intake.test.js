@@ -89,3 +89,17 @@ test('shared intake requires a centre column for centre-resampled fairness analy
   assert.equal(result.status, 'BLOCKED');
   assert.ok(result.errors.some(message => message.includes('centre / cluster column is required')));
 });
+
+test('shared intake blocks missing selected subgroup categories and detects generic name columns', () => {
+  const result = sharedCsvPreflight([
+    { time_months: 12, event: 1, risk_36m: .2, site: 'A', ER: 'pos', name: 'Example Patient' },
+    { time_months: 48, event: 0, risk_36m: .4, site: 'B', ER: '', name: 'Another Patient' },
+  ], {
+    profile: 'fairness', riskCol: 'risk_36m', timeUnit: 'months',
+    clusterCol: 'site', groupCols: ['ER'],
+  });
+  assert.equal(result.status, 'BLOCKED');
+  assert.ok(result.errors.some(message => message.includes('missing values in the selected subgroup column "ER"')));
+  assert.ok(result.warnings.some(message => message.includes('name')));
+  assert.equal(result.summary.subgroup_missing_rows.ER, 1);
+});
