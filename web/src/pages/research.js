@@ -6,6 +6,7 @@ import {
   buildResearchReport, reportHtml,
 } from '../lib/research.js';
 import { parseCsv } from '../lib/external-audit.js';
+import { getPortfolioResults, buildPortfolioReport, portfolioReportHtml, portfolioReportCsv, recordPortfolioResult, clearPortfolioResults } from '../lib/portfolio.js';
 
 const number = (id, fallback) => {
   const el=document.getElementById(id), value=Number(el?.value);
@@ -59,6 +60,28 @@ export async function render(root) {
     note('Synthetic stress results are software and method checks. They are not patient evidence, external validation or a substitute for prospective study.')
   );
 
+  const portfolioSummary=h('div',{id:'portfolio-summary',class:'stack'});
+  function paintPortfolio(){
+    const entries=getPortfolioResults();
+    portfolioSummary.replaceChildren();
+    if(!entries.length){portfolioSummary.append(note('No aggregate results are saved in this tab yet. Visit the Overview, Evidence, Hospital or Fairness pages and run their analyses.'));return;}
+    portfolioSummary.append(note(entries.length+' section(s) saved in this browser tab. Patient-level rows, profile inputs and direct-identifier values are excluded.'));
+    portfolioSummary.append(table(['Section','Source page','Recorded'],entries.map(item=>[item.title,item.route,new Date(item.recorded_at).toLocaleString()]),{caption:'Saved cross-page report sections',left:[0]}));
+  }
+  function currentPortfolioReport(){return buildPortfolioReport({appVersion:'1.1.0',gitCommit:import.meta.env?.VITE_GIT_COMMIT||null});}
+  const portfolioPanel=h('div',{class:'panel stack'},
+    h('h2',{text:'Cross-page research report'}),
+    h('p',{class:'small ink2',text:'Combine completed aggregate evidence from the Overview, Evidence, Hospital, Fairness and Research Lab pages. The report lives in this browser tab session; it does not retain uploaded source files or patient-level rows. Predictor profiles are intentionally not persisted.'}),
+    portfolioSummary,
+    h('div',{class:'row wrap'},
+      h('button',{class:'btn quiet',type:'button',text:'Refresh report contents',onclick:paintPortfolio}),
+      h('button',{class:'btn primary',type:'button',text:'Download portfolio JSON',onclick:()=>{const report=currentPortfolioReport();download('gdc_lens_portfolio_report.json',JSON.stringify(report,null,2),'application/json;charset=utf-8');}}),
+      h('button',{class:'btn',type:'button',text:'Download portfolio HTML',onclick:()=>{const report=currentPortfolioReport();download('gdc_lens_portfolio_report.html',portfolioReportHtml(report),'text/html;charset=utf-8');}}),
+      h('button',{class:'btn',type:'button',text:'Download portfolio CSV',onclick:()=>{const report=currentPortfolioReport();download('gdc_lens_portfolio_report.csv',portfolioReportCsv(report),'text/csv;charset=utf-8');}}),
+      h('button',{class:'btn quiet',type:'button',text:'Clear tab report contents',onclick:()=>{clearPortfolioResults();paintPortfolio();}})),
+    h('p',{class:'small muted',text:'The report also lists evidence gates that software cannot complete: temporal validation, prospective multi-centre validation and independent clinical/statistical review.'}));
+  paintPortfolio();
+
   const reportPanel=h('div',{class:'panel stack'},
     h('h2',{text:'Reproducible report studio'}),
     h('p',{class:'small ink2',text:'Exports include the schema, dataset SHA-256, model identifier/checksum when provided, analysis settings, software information and result summaries. Raw rows and patient identifiers are never embedded.'}),
@@ -75,7 +98,7 @@ export async function render(root) {
   const head=h('div',{class:'wrap'},
     h('div',{class:'page-head'},h('h1',{text:'Research and report studio'}),
       h('p',{class:'lede',text:'Guided data preflight, reproducible evidence, competing-risk analysis, censoring-aware survival uncertainty, subgroup fairness and deterministic transport stress testing.'})),
-    h('div',{class:'stack'},controls,runActions,reportPanel,output));
+    h('div',{class:'stack'},controls,runActions,reportPanel,portfolioPanel,output));
   root.append(head);
 
   file.addEventListener('change',async()=>{
@@ -251,6 +274,14 @@ export async function render(root) {
       requireReady();
       if(!provenance)await buildProvenance();
       updateReport();
+      recordPortfolioResult({
+        id:'research-lab',route:'research',title:'Research Lab analysis',
+        summary:{rows_read:preflight.summary.rows,usable_time_event_rows:preflight.summary.usable_time_event_rows,known_horizon_status:preflight.summary.known_horizon_status,early_censored:preflight.summary.early_censored,centres:preflight.summary.centres},
+        metrics:{competing_risk_causes:competing?.causes?.length ?? null,survival_lower_bound_status:conformal?.status ?? 'not run',selected_lower_bound_tau:conformal?.selected_tau ?? null,subgroup_groups:fairness?.groups?.length ?? null,transport_stress_scenarios:stress?.scenarios?.length ?? null},
+        evidence_type:'browser-local research lab; aggregate run summary only',
+        notes:['Synthetic stress scenarios are method checks, not external validation evidence.','The focused survival lower-bound selector is not a universal finite-sample coverage certificate.'],
+      });
+      paintPortfolio();
       output.append(section('research-provenance','Run provenance','Versioned fingerprint and the exact analysis configuration used for this report.',
         table(['Field','Recorded value'],[
           ['Manifest schema',provenance.schema],['App version',provenance.app_version],['Git commit',provenance.git_commit||'Unavailable in this build'],
