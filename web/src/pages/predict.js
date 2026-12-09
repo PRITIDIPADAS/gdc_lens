@@ -65,7 +65,7 @@ function buildPassport(model, grid, res, p) {
 
 function contributionPanel(model, profile) {
   const result = profileContributions(model, profile);
-  return h('div', { class: 'impact-panel stack' },
+  return h('div', { class: 'impact-panel stack', id: 'predict-feature-contributions' },
     h('div', { class: 'row wrap', style: { alignItems: 'baseline', justifyContent: 'space-between' } },
       h('h3', { text: 'What drives this model score?' }),
       h('span', { class: 'evidence-pill', text: 'Exact model decomposition' })),
