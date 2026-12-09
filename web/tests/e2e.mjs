@@ -117,7 +117,8 @@ await test('cross-page portfolio report collects aggregate Overview and Evidence
   assert.equal(report.results[0].run_manifest.software.app_version,'1.1.0');
   assert.equal(report.results[0].run_manifest.software.dependency_versions.vite,'5.4.21');
   assert.ok(!body.includes('patient_id'));
-  assert.ok(!body.includes('profile_inputs'));
+  assert.ok(!body.includes('"profile_inputs":'), 'exact profile input object is never exported');
+  assert.ok(body.includes('exact_predictor_profile_inputs_stored'), 'privacy attestation remains visible');
 });
 
 await test('overview: judges see the central result, data and research boundaries immediately', async page => {
