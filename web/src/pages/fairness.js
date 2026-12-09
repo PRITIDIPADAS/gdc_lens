@@ -39,7 +39,7 @@ function renderResults(host,report,conformal,density){
         :note('Optional: upload a separate training-reference CSV to assess density support.')),
     h('div',{class:'row wrap'},
       h('button',{class:'btn',type:'button',text:'Download JSON report',onclick:()=>download('gdc_lens_fairness_report.json',JSON.stringify({report,conformal,density},null,2),'application/json')}),
-      h('button',{class:'btn quiet',type:'button',text:'Download subgroup CSV',onclick:()=>{const header=['group','n','known_horizon','events','nonevents','clusters','status','uno_c','td_auc','brier','oe','net_benefit','cluster_bootstrap'];const rows=report.groups.map(g=>[g.group,g.n,g.n_known_horizon,g.events,g.nonevents,g.n_clusters,g.status,g.metrics?.uno_c??'',g.metrics?.td_auc??'',g.metrics?.brier??'',g.metrics?.observed_expected_ratio??'',g.metrics?.net_benefit??'',g.cluster_bootstrap?.status??'']);download('gdc_lens_fairness_subgroups.csv',[header,...rows].map(r=>r.map(esc).join(',')).join('\n'),'text/csv;charset=utf-8');}})));
+      h('button',{class:'btn quiet',type:'button',text:'Download subgroup CSV',onclick:()=>{const header=['group','n','known_horizon','events','nonevents','clusters','status','uno_c','td_auc','brier','oe','net_benefit','cluster_bootstrap'];const rows=report.groups.map(g=>[g.group,g.n,g.n_known_horizon,g.events,g.nonevents,g.n_clusters,g.status,g.metrics?.uno_c??'',g.metrics?.td_auc??'',g.metrics?.brier??'',g.metrics?.observed_expected_ratio??'',g.metrics?.net_benefit??'',g.cluster_bootstrap?.status??'']);download('gdc_lens_fairness_subgroups.csv',[header,...rows].map(r=>r.map(esc).join(',')).join('\n'),'text/csv;charset=utf-8');}}))));
 }
 
 export async function render(root){
