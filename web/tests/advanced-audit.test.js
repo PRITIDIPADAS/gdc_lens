@@ -54,9 +54,9 @@ test('split conformal fits only on calibration data and evaluates known horizon 
 test('mixed-kernel density estimator reports unseen categories',()=>{
   const reference=rows(120,10), result=profileDensitySupport(reference,reference.slice(0,3));
   assert.equal(result.length,3);
-  assert.ok(['SUPPORTED_DENSITY','LOW_TRAINING_DENSITY'].includes(result[0].status));
+  assert.ok(['SUPPORTED_DENSITY','LOW_TRAINING_DENSITY'].includes(result[0].density_status));
   const query={...reference[0],ER:'category-not-in-reference'};
-  assert.equal(profileDensitySupport(reference,[query])[0].status,'UNSEEN_CATEGORY');
+  assert.equal(profileDensitySupport(reference,[query])[0].density_status,'UNSEEN_CATEGORY');
 });
 
 
