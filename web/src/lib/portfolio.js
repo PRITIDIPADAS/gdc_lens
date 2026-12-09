@@ -1,3 +1,5 @@
+import { RUN_MANIFEST_BUILD } from './manifest.js';
+
 const STORAGE_KEY = 'gdclens.portfolio.v1';
 let memoryResults = [];
 
@@ -73,7 +75,7 @@ export function clearPortfolioResults() {
   try { globalThis.sessionStorage?.removeItem(STORAGE_KEY); } catch {}
 }
 
-export function buildPortfolioReport({ appVersion = '1.1.0', gitCommit = null } = {}) {
+export function buildPortfolioReport({ appVersion = RUN_MANIFEST_BUILD.appVersion || '1.1.0', gitCommit = RUN_MANIFEST_BUILD.gitCommit || null } = {}) {
   const results = getPortfolioResults();
   return {
     schema: 'gdclens.portfolio_report.v1',
