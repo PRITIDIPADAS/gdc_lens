@@ -236,24 +236,26 @@ await test('predict: inputs update the estimate and the address', async page => 
   assert.ok(await risk(), 'an estimate or a withheld notice is shown');
 });
 
-await test('predict: evidence labels never overlap names at desktop, tablet and phone widths', async page => {
-  for (const width of [1280, 750, 390]) {
+await test('predict: evidence status words sit below their indicator titles without overlap', async page => {
+  for (const width of [1280, 960, 750, 390, 360]) {
     await page.setViewportSize({ width, height: 900 });
     await go(page, 'predict');
     await page.waitForSelector('.ledger-row');
-    const overlaps = await page.locator('.ledger-row').evaluateAll(rows => rows.map(row => {
+    const layout = await page.locator('.ledger-row').evaluateAll(rows => rows.map(row => {
       const label = row.querySelector('.evidence-pill').getBoundingClientRect();
       const name = row.querySelector('.ledger-name').getBoundingClientRect();
       const value = row.querySelector('.ledger-val').getBoundingClientRect();
       return {
-        labelBeforeName: label.right <= name.left + 1,
-        nameReadable: name.width >= 40,
-        valueInViewport: value.left >= 0 && value.right <= window.innerWidth + 1,
+        titleAboveStatus: name.bottom <= label.top + 2,
+        statusAboveEvidence: label.bottom <= value.top + 2,
+        titleReadable: name.width >= 40 && name.height > 0,
+        statusVisible: label.width > 0 && label.height > 0 && label.left >= 0 && label.right <= window.innerWidth + 1,
+        evidenceVisible: value.width > 0 && value.left >= 0 && value.right <= window.innerWidth + 1,
       };
     }));
-    assert.ok(overlaps.length >= 5, 'all five evidence rows rendered');
-    assert.ok(overlaps.every(row => row.labelBeforeName && row.nameReadable && row.valueInViewport),
-      'the evidence pill, title and value have separate non-overlapping columns at width ' + width);
+    assert.ok(layout.length >= 5, 'all five evidence rows rendered');
+    assert.ok(layout.every(row => row.titleAboveStatus && row.statusAboveEvidence && row.titleReadable && row.statusVisible && row.evidenceVisible),
+      'indicator title, status wording and evidence text form a readable vertical sequence at width ' + width);
   }
 });
 
