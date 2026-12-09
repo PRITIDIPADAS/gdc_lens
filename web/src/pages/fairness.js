@@ -1,7 +1,7 @@
 import { h, fmt, download } from '../lib/dom.js';
 import { section, note, table } from '../lib/ui.js';
 import { figure, xy, SERIES } from '../lib/charts.js';
-import { parseCsv, auditSurvivalSubgroups, calibrationBins, splitConformal, profileDensitySupport } from '../lib/external-audit.js';
+import { parseCsv, auditSurvivalSubgroups, calibrationBins, splitConformal, profileDensitySupport, compareFeatureDistributions } from '../lib/external-audit.js';
 
 const esc = v => '"' + String(v ?? '').replaceAll('"','""') + '"';
 const textField = (label,id,value) => h('label',{class:'field',for:id},h('span',{text:label}),h('input',{id,value,autocomplete:'off'}));
@@ -17,7 +17,7 @@ const makeDemo = () => {
   return out.join('\n');
 };
 
-function renderResults(host, report, conformal, density, overallBins, manifest) {
+function renderResults(host, report, conformal, density, featureShift, overallBins, manifest) {
   host.replaceChildren();
   const s = report.summary;
   const available = report.groups.filter(g => g.status === 'METRICS_AVAILABLE');
@@ -127,17 +127,28 @@ function renderResults(host, report, conformal, density, overallBins, manifest) 
   const conformalSection = section('fairness-conformal', 'Conformal prediction sets',
     'A separate calibration split sets the prediction threshold; evaluation rows measure coverage.', conformalBody);
 
+  const shiftRows = featureShift?.features?.map(feature => feature.type === 'continuous'
+    ? [feature.feature, 'Age mean', fmt.num(feature.training_summary.mean, 1), fmt.num(feature.evaluation_summary.mean, 1), fmt.num(feature.standardized_mean_difference, 3), '—']
+    : [feature.feature, 'Category distribution', Object.entries(feature.training_prevalence).map(([k,v]) => k + ': ' + fmt.pct(v, 0)).join('; '),
+      Object.entries(feature.evaluation_prevalence).map(([k,v]) => k + ': ' + fmt.pct(v, 0)).join('; '),
+      fmt.num(feature.total_variation_distance, 3), fmt.num(feature.jensen_shannon_distance, 3)]);
   const densityBody = density
-    ? h('div', { class: 'metric-grid' },
-        h('div', { class: 'metric' }, h('span', { text: 'Profiles below training-density reference' }), h('b', { text: fmt.int(density.low) })),
-        h('div', { class: 'metric' }, h('span', { text: 'Unseen feature categories' }), h('b', { text: fmt.int(density.unseen) })),
-        h('div', { class: 'metric' }, h('span', { text: 'Training reference profiles' }), h('b', { text: fmt.int(density.n_reference) })),
+    ? h('div', { class: 'stack' },
+        h('div', { class: 'metric-grid' },
+          h('div', { class: 'metric' }, h('span', { text: 'Profiles below training-density reference' }), h('b', { text: fmt.int(density.low) })),
+          h('div', { class: 'metric' }, h('span', { text: 'Unseen feature categories' }), h('b', { text: fmt.int(density.unseen) })),
+          h('div', { class: 'metric' }, h('span', { text: 'Training reference profiles' }), h('b', { text: fmt.int(density.n_reference) })),
+        ),
+        featureShift ? table(['Feature', 'Comparison', 'Training', 'Evaluation', 'Age SMD / TVD', 'Jensen–Shannon distance'], shiftRows,
+          { caption: 'Feature-level distribution comparison', left: [0,1] }) : null,
+        h('p', { class: 'small muted', text: 'Age SMD is a standardized mean difference. Categorical distances compare observed proportions. These are descriptive shift measures, not clinical action thresholds.' }),
       )
-    : h('p', { class: 'small ink2', text: 'Add a separate training-reference file to calculate mixed-kernel profile-density comparisons.' });
-  const densitySection = section('fairness-density', 'Training-profile distribution',
-    'Compares evaluation profiles with the model-training reference using age and categorical clinical variables.', densityBody);
+    : h('p', { class: 'small ink2', text: 'Add a separate training-reference file to calculate mixed-kernel profile-density comparisons and feature-level distribution distances.' });
+  const densitySection = section('fairness-density', 'Training-to-evaluation distribution comparison',
+    'Compares the age and clinical-feature distributions in the model-training reference with the evaluation cohort.',
+    densityBody);
 
-  const jsonButton = h('button', { class: 'btn', type: 'button', text: 'Download complete JSON report', onclick: () => download('gdc_lens_external_audit.json', JSON.stringify({ manifest, report, overall_calibration_bins: overallBins, conformal, density }, null, 2), 'application/json') });
+  const jsonButton = h('button', { class: 'btn', type: 'button', text: 'Download complete JSON report', onclick: () => download('gdc_lens_external_audit.json', JSON.stringify({ manifest, report, overall_calibration_bins: overallBins, conformal, density, feature_shift: featureShift }, null, 2), 'application/json') });
   const subgroupCsv = [
     ['group', 'columns', 'n', 'known_horizon', 'events', 'nonevents', 'centres', 'status', 'uno_c', 'td_auc', 'brier', 'observed_expected_ratio', 'net_benefit', 'cluster_bootstrap'],
     ...report.groups.map(g => [g.group, g.columns.join(' × '), g.n, g.known_horizon, g.events, g.nonevents, g.clusters, g.status, g.metrics?.uno_c ?? '', g.metrics?.td_auc ?? '', g.metrics?.brier ?? '', g.metrics?.observed_expected_ratio ?? '', g.metrics?.net_benefit ?? '', g.cluster_bootstrap?.status ?? '']),
@@ -195,7 +206,7 @@ export async function render(root){
         textField('Minimum non-events','f-min-c','10'),textField('Decision threshold','f-dca','.10')),
       h('label',{class:'check-row'},h('input',{id:'f-held',type:'checkbox'}),h('span',{text:'Predictions were generated with this centre held out from model training and tuning.'})),
       h('button',{class:'btn primary',type:'button',text:'Run external-model evaluation',onclick:()=>{
-        try{if(!rows)throw new Error('Load a prediction CSV first.');const cfg={riskCol:document.getElementById('f-risk').value.trim(),timeCol:document.getElementById('f-time').value.trim(),eventCol:document.getElementById('f-event').value.trim(),groupCol:document.getElementById('f-group').value.trim(),group2Col:document.getElementById('f-group2').value.trim(),group3Col:document.getElementById('f-group3').value.trim(),clusterCol:document.getElementById('f-cluster').value.trim(),horizon:Number(document.getElementById('f-horizon').value),minN:Number(document.getElementById('f-min-n').value),minEvents:Number(document.getElementById('f-min-e').value),minNonevents:Number(document.getElementById('f-min-c').value),dcaThreshold:Number(document.getElementById('f-dca').value),heldOut:document.getElementById('f-held').checked,bootstrapReplicates:120,minClusters:8,calibrationBins:5};if(!Number.isFinite(cfg.horizon)||cfg.horizon<=0)throw new Error('Horizon must be positive.');const report=auditSurvivalSubgroups(rows,cfg);const overallBins=calibrationBins(rows,cfg,5);let conformal=null;if(rows.some(r=>r.split))conformal=splitConformal(rows,cfg);let density=null;if(reference){try{const d=profileDensitySupport(reference,rows);density={n_reference:reference.length,low:d.filter(x=>x.density_status==='LOW_TRAINING_DENSITY').length,unseen:d.filter(x=>x.density_status==='UNSEEN_CATEGORY').length};}catch(e){density={error:String(e.message||e)};}}const manifest={product:'GDC Lens',schema_version:'2.0',engine:'browser-local external survival audit',generated_at:new Date().toISOString(),input:{source:inputMeta?.source||'unknown',bytes:inputMeta?.bytes??null,row_count:rows.length,sha256:inputMeta?.sha256??null},configuration:{...cfg,groups:[cfg.groupCol,cfg.group2Col,cfg.group3Col].filter(Boolean),selected_horizon_months:cfg.horizon}};renderResults(results,report,conformal,density,overallBins,manifest);status.textContent='Evaluation complete. Reports, calibration figures and reproducibility exports are ready.';}catch(e){status.textContent=String(e.message||e);}}}),
+        try{if(!rows)throw new Error('Load a prediction CSV first.');const cfg={riskCol:document.getElementById('f-risk').value.trim(),timeCol:document.getElementById('f-time').value.trim(),eventCol:document.getElementById('f-event').value.trim(),groupCol:document.getElementById('f-group').value.trim(),group2Col:document.getElementById('f-group2').value.trim(),group3Col:document.getElementById('f-group3').value.trim(),clusterCol:document.getElementById('f-cluster').value.trim(),horizon:Number(document.getElementById('f-horizon').value),minN:Number(document.getElementById('f-min-n').value),minEvents:Number(document.getElementById('f-min-e').value),minNonevents:Number(document.getElementById('f-min-c').value),dcaThreshold:Number(document.getElementById('f-dca').value),heldOut:document.getElementById('f-held').checked,bootstrapReplicates:120,minClusters:8,calibrationBins:5};if(!Number.isFinite(cfg.horizon)||cfg.horizon<=0)throw new Error('Horizon must be positive.');const report=auditSurvivalSubgroups(rows,cfg);const overallBins=calibrationBins(rows,cfg,5);let conformal=null;if(rows.some(r=>r.split))conformal=splitConformal(rows,cfg);let density=null,featureShift=null;if(reference){try{const d=profileDensitySupport(reference,rows);density={n_reference:reference.length,low:d.filter(x=>x.density_status==='LOW_TRAINING_DENSITY').length,unseen:d.filter(x=>x.density_status==='UNSEEN_CATEGORY').length};featureShift=compareFeatureDistributions(reference,rows);}catch(e){density={error:String(e.message||e),n_reference:reference.length,low:0,unseen:0};}}const manifest={product:'GDC Lens',schema_version:'2.0',engine:'browser-local external survival audit',generated_at:new Date().toISOString(),input:{source:inputMeta?.source||'unknown',bytes:inputMeta?.bytes??null,row_count:rows.length,sha256:inputMeta?.sha256??null},configuration:{...cfg,groups:[cfg.groupCol,cfg.group2Col,cfg.group3Col].filter(Boolean),selected_horizon_months:cfg.horizon}};renderResults(results,report,conformal,density,featureShift,overallBins,manifest);status.textContent='Evaluation complete. Reports, calibration figures and reproducibility exports are ready.';}catch(e){status.textContent=String(e.message||e);}}}),
       h('p',{id:'fairness-status',class:'small ink2',role:'status',text:'No audit run yet.'})),
     section('fairness-reference','3. Optional training reference','CSV columns: age, T, N, ER, PR, HER2. Only use actual model-training reference data.',
       h('div',{class:'panel stack'},
