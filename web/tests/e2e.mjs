@@ -238,7 +238,7 @@ await test('predict: two-profile comparison and explicit explanation export', as
   const explanation = fs.readFileSync(await explanationDownload.path(), 'utf8');
   assert.ok(explanation.includes('age_years'));
   assert.ok(explanation.includes('feature contribution'));
-  assert.ok(explanation.includes('58'));
+  assert.ok(explanation.includes('70'), 'the explanation sheet is for the currently displayed profile B');
   await page.getByRole('button', { name: 'Add aggregate profile explanation to this tab report' }).click();
   await go(page, 'research');
   const summary = page.locator('#portfolio-summary');
