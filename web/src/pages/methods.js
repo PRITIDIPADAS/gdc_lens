@@ -82,9 +82,9 @@ function verifyPanel(res, model) {
       const same = keys.every(k => a.summary[k].n_fail === pub[k].n_fail) && a.summary.all_rules_pass === pub.all_rules_pass;
       const rows = [...keys.map(k => [RULE_TEXT[k], fmt.int(a.summary[k].n_fail), fmt.int(pub[k].n_fail)]), ['Profiles passing every rule', fmt.int(a.summary.all_rules_pass), fmt.int(pub.all_rules_pass)]];
       clear(out);
-      out.append(note(same ? `Same result as the published audit. The largest difference between the risks computed here and the stored table is ${diff.toExponential(1)}, which is the rounding of the table.` : 'The result differs from the published audit. Please open an issue on the repository.', same ? 'eosin' : 'warn'),
+      out.append(note(same ? `Same result as the published audit. The largest difference between the risks computed here and the stored table is ${diff.toExponential(1)}, which is the rounding of the table.` : 'The result differs from the published audit. Please open an issue on the repository.', 'info'),
         table(['Rule', 'Profiles failing, computed here', 'Published'], rows, { caption: 'Audit re-derived in this browser', left: [0] }));
-    } catch (e) { clear(out); out.append(note(`Could not run the check: ${e.message}`, 'warn')); } finally { btn.disabled = false; }
+    } catch (e) { clear(out); out.append(note(`Could not run the check: ${e.message}`, 'info')); } finally { btn.disabled = false; }
   });
   return h('div', { class: 'stack' }, h('div', { class: 'row' }, btn), out);
 }
