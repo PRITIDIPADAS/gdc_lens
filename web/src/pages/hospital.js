@@ -7,6 +7,7 @@ import { unoCFast } from '../lib/stats.js';
 import { parseCsv, mapColumns, readPatients, analyse, ruleCheck, ruleStatus, bootstrapUno, deathsNeeded, kappaHalfWidth, verdictCounts, FIELD_LABEL } from '../lib/hospital.js';
 import { sharedCsvPreflight } from '../lib/intake.js';
 import { recordPortfolioResult, removePortfolioResult } from '../lib/portfolio.js';
+import { createRunManifest, sha256Text } from '../lib/manifest.js';
 
 const SITE_NAME = { TCGA: 'TCGA-BRCA (GDC)', M1: 'METABRIC cohort 1', M2: 'METABRIC cohort 2', M3: 'METABRIC cohort 3', M4: 'METABRIC cohort 4', M5: 'METABRIC cohort 5' };
 const TEMPLATE = 'age,T,N,ER,PR,HER2,time_months,event\n58,1,0,pos,pos,neg,61.2,0\n47,2,1,neg,neg,pos,34.0,1\n71,2,0,pos,unk,unk,18.5,0\n';
@@ -160,7 +161,7 @@ function ruleTable(rr) {
 }
 
 // ---------- downloads ----------
-function reportText(name, rep, A, res, model, vc, rr, mixRows) {
+function reportText(name, rep, A, res, model, vc, rr, mixRows, runManifest = null) {
   const L = [];
   const k = A.kappa, c = A.cal[36];
   L.push('# GDC Lens: local check of a breast-cancer survival model', '', 'Research use only. Not a medical device. Not for decisions about individual patients.', '');
@@ -186,6 +187,16 @@ function reportText(name, rep, A, res, model, vc, rr, mixRows) {
     L.push('');
   }
   if (vc) L.push('## Evidence behind the profiles', ...vc.map(v => `- ${v.label}: ${fmt.int(v.n)} patients (${fmt.pct(v.share, 0)})`), '');
+  if (runManifest) {
+    L.push('', '## Reproducibility manifest',
+      '- Schema: ' + runManifest.schema,
+      '- Input SHA-256: ' + (runManifest.source.sha256 || 'Unavailable in this browser'),
+      '- Input bytes: ' + (runManifest.source.byte_length ?? 'n/a'),
+      '- Application version: ' + runManifest.software.app_version,
+      '- Git commit: ' + (runManifest.software.git_commit || 'Unavailable in this build'),
+      '- Model identifier: ' + (runManifest.model.identifier || 'GDC Lens bundled model'),
+      '', '```json', JSON.stringify(runManifest, null, 2), '```');
+  }
   L.push('Computed in the browser; no patient data left the computer. Methods: see the Methods page and docs/METHODS.md in the repository.');
   return L.join('\n');
 }
@@ -254,6 +265,17 @@ export async function render(root) {
       return;
     }
     const { patients, report } = readPatients(parsed);
+    const runManifest = createRunManifest({
+      route: 'hospital', engine: 'browser-local Hospital transport check',
+      sourceKind: name.includes('(synthetic)') ? 'built-in synthetic patient-level CSV' : 'user-uploaded patient-level CSV',
+      sourceBytes: new TextEncoder().encode(text).byteLength, sourceRows: report.read, sourceSha256: await sha256Text(text),
+      modelIdentifier: 'GDC Lens clinical Cox model ' + String(model.version || 'bundled'),
+      configuration: {
+        time_horizon_months: 36, resampling_replicates: 200,
+        input_mapping: Object.fromEntries((report.mapping || []).map(item => [item.field, item.column])),
+        analysis: 'site-level transport, Uno concordance, Kaplan-Meier calibration, cross-fitted local factor',
+      },
+    });
     status.append(preflightPanel(intake, 'hospital-shared-preflight'));
     status.append(readingReport(name, report));
     if (report.error || intake.status === 'BLOCKED') return;
@@ -270,7 +292,7 @@ export async function render(root) {
     const dlReport = h('button', { class: 'btn primary', type: 'button', text: 'Download the report', disabled: true });
     const dlCsv = h('button', { class: 'btn', type: 'button', text: 'Download predictions (CSV)', disabled: true });
     const mixRows = MIX.map(([k, label, f]) => { const vals = res.cohorts.map(c => c[k]), lo = Math.min(...vals), hi = Math.max(...vals), v = A.mix[k]; return [label, f(v), `${f(lo)} to ${f(hi)}`, v < lo ? 'below range' : v > hi ? 'above range' : 'within range']; });
-    dlReport.addEventListener('click', () => download('gdc_lens_local_check.md', reportText(name, report, A, res, model, vc, rr, mixRows), 'text/plain;charset=utf-8'));
+    dlReport.addEventListener('click', () => download('gdc_lens_local_check.md', reportText(name, report, A, res, model, vc, rr, mixRows, runManifest), 'text/plain;charset=utf-8'));
     dlCsv.addEventListener('click', () => download('gdc_lens_predictions.csv', predictionsCsv(patients, A, grid, rr), 'text/csv;charset=utf-8'));
 
     out.append(
@@ -298,6 +320,7 @@ export async function render(root) {
         summary: { rows_read: report.read, patients_used: A.n, deaths_observed: A.deaths, median_followup_months: A.followup, known_status_fraction_36m: A.known36 },
         metrics: { uno_c: A.c.est, uno_c_bootstrap_sd: sd, observed_mortality_36m: A.km?.[36]?.est, mean_model_risk_36m: A.meanPred?.[36] },
         evidence_type: 'locally analysed patient-level cohort; only aggregate summaries are retained in this tab',
+        run_manifest: runManifest,
         notes: ['Local results are specific to the uploaded cohort and do not establish prospective performance.', 'The uploaded file and patient-level rows are not written to the portfolio report.'],
       });
     });
