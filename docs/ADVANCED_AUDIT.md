@@ -113,3 +113,16 @@ The input fingerprint can help determine whether two runs used identical input t
 The Predict page displays the fitted model's numeric risk estimate with the bootstrap-refit range and the five profile evidence indicators. The evidence indicators are shown as measurements against their pre-specified ranges, not as a substitute for the estimate.
 
 The per-feature explanation decomposes the difference in the fitted Cox linear predictor against the reference profile into age, pT, pN, ER, PR and HER2 terms. The sum of terms is tested against the model's own linear-predictor difference. It is an exact mathematical decomposition of that model, not a causal explanation or treatment effect.
+
+## 12. Feature-level distribution shift
+
+When a separate training-reference CSV is uploaded, GDC Lens reports feature-level differences between the reference and evaluation cohorts:
+- age: difference in means divided by the pooled standard deviation (standardized mean difference);
+- T, N, ER, PR and HER2: total variation distance and square-root Jensen–Shannon divergence on observed category proportions;
+- unseen categories in the evaluation cohort.
+
+The report displays training and evaluation sample sizes, category prevalence, distance measures and unseen levels. These are descriptive covariate-shift summaries. They are not calibrated probabilities of distribution shift, clinical action thresholds or evidence that the model has become invalid. The same training reference is also used by the mixed-kernel profile-density comparison; both methods depend on the reference dataset representing the model's actual training population.
+
+## 13. Calibration uncertainty
+
+Each equal-sized calibration bin includes a Greenwood-based standard error for the Kaplan–Meier observed risk and a displayed 95% normal-approximation interval. This interval is a within-bin descriptive uncertainty summary. It does not account for data-dependent bin boundaries, between-site heterogeneity or multiple comparisons across bins. It should be interpreted alongside the exact number of events, early-censored records and bin sample size.
