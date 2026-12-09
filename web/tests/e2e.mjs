@@ -227,8 +227,8 @@ await test('predict: two-profile comparison and explicit explanation export', as
   await page.waitForTimeout(100);
   await page.getByRole('button', { name: 'Save current as profile B' }).click();
   const comparison = page.locator('.profile-comparison');
-  assert.match(await comparison.innerText(),/Profile A:\\s*Age 58/);
-  assert.match(await comparison.innerText(),/Profile B:\\s*Age 70/);
+  assert.ok((await comparison.innerText()).includes('Profile A: Age 58'));
+  assert.ok((await comparison.innerText()).includes('Profile B: Age 70'));
   assert.ok(await comparison.locator('table tbody tr').count() >= 4);
   const [explanationDownload] = await Promise.all([
     page.waitForEvent('download'),
