@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
 import {
   preflightResearchRows,
@@ -230,4 +231,23 @@ test('cause-specific Cox rejects missing event causes and nonnumeric covariates'
     {time:10,event:1,cause:'breast',x:'high'},
     {time:20,event:0,cause:'',x:'low'},
   ],{timeCol:'time',eventCol:'event',causeCol:'cause',covariateCols:['x']}),/must be numeric/);
+});
+
+
+test('browser cause-specific Cox matches the shared Python parity fixture', () => {
+  const fixture = JSON.parse(fs.readFileSync(new URL('../../tests/fixtures/cause_specific_cox_parity.json', import.meta.url), 'utf8'));
+  const result = causeSpecificCoxBrowser(fixture.rows, {
+    timeCol: 'time_months', eventCol: 'event', causeCol: 'cause', covariateCols: ['x','z'],
+  });
+  for (const [cause, expected] of Object.entries(fixture.expected)) {
+    const fitted = result.results.find(item => item.cause === cause);
+    assert.equal(fitted.status, 'FITTED');
+    assert.equal(fitted.cause_events, expected.n_events);
+    assert.ok(Math.abs(fitted.log_likelihood - expected.log_likelihood) < 1e-6);
+    fitted.coefficients.forEach((coefficient,index) => {
+      assert.ok(Math.abs(coefficient.log_hazard_ratio - expected.log_hazard_ratio[index]) < 1e-6);
+      assert.ok(Math.abs(coefficient.hazard_ratio - expected.hazard_ratio[index]) < 1e-6);
+      assert.ok(Math.abs(coefficient.standard_error - expected.standard_error[index]) < 1e-6);
+    });
+  }
 });
