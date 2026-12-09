@@ -4,7 +4,8 @@ const BUILD_INFO = typeof __GDC_LENS_BUILD_INFO__ !== 'undefined' ? __GDC_LENS_B
   dependencyVersions: {},
   nodeVersion: null,
 };
-export const RUN_MANIFEST_BUILD = BUILD_INFO;
+const BUILD_ENV = import.meta.env || {};
+export const RUN_MANIFEST_BUILD = { ...BUILD_INFO, gitCommit: BUILD_ENV.VITE_GIT_COMMIT || null };
 
 function safeConfig(value, depth = 0) {
   if (depth > 4 || value == null) return null;
