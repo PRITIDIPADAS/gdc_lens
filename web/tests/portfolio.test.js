@@ -41,6 +41,28 @@ test('portfolio JSON, HTML and CSV exclude individual rows and state external ev
   assert.ok(portfolioReportCsv(report).includes('pooled_uno_c'));
 });
 
+test('portfolio keeps the common run manifest and source hash but no uploaded rows', () => {
+  clearPortfolioResults();
+  const run_manifest = {
+    schema: 'gdclens.run_manifest.v1',
+    source: { kind: 'de-identified CSV', byte_length: 1000, row_count: 30, sha256: 'b'.repeat(64) },
+    model: { identifier: 'external model', external_artifact_sha256: null, external_artifact_verified: false },
+    privacy: { patient_level_rows_exported: false, exact_predictor_profile_inputs_stored: false },
+  };
+  recordPortfolioResult({
+    id: 'run', route: 'hospital', title: 'Hospital run',
+    summary: { rows_read: 30, patients_used: 28 },
+    run_manifest,
+  });
+  const report = buildPortfolioReport();
+  assert.equal(report.run_manifest_schema, 'gdclens.run_manifest.v1');
+  assert.equal(report.manifest_coverage.sections_with_manifest, 1);
+  assert.equal(report.included_sections[0].has_run_manifest, true);
+  assert.equal(report.results[0].run_manifest.source.row_count, 30);
+  assert.equal(report.results[0].run_manifest.source.sha256, 'b'.repeat(64));
+  assert.equal(report.results[0].run_manifest.privacy.patient_level_rows_exported, false);
+});
+
 test('portfolio retains aggregate counters and privacy attestations but rejects row-level objects', () => {
   clearPortfolioResults();
   recordPortfolioResult({
