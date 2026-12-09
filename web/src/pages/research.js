@@ -1,5 +1,5 @@
 import { h, fmt, download, clear } from '../lib/dom.js';
-import { section, note, table } from '../lib/ui.js';
+import { section, note, table, preflightPanel } from '../lib/ui.js';
 import {
   preflightResearchRows, ipcwThresholdAudit, aalenJohansenBrowser, causeSpecificCoxBrowser,
   focusedConformalBrowser, deterministicTransportStress,
