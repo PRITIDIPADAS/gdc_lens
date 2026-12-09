@@ -2,7 +2,7 @@
 
 **Audit date:** 10 December 2026 (Asia/Dhaka)
 **Repository:** `PRITIDIPADAS/gdc_lens`
-**Working branch:** `feat/pwa-launcher-icons`
+**Working branch:** `feat/research-workbench-v2`
 **Scope:** repository inventory, application architecture, interface lifecycle, workflow reliability, scientific-method reporting and release gates.
 
 ## Repository baseline
@@ -72,6 +72,8 @@ These are research-validity requirements, not interface restrictions to remove.
 
 - Evidence-first Overview with actual held-out results, site calibration spread, the censoring example, limitations and direct tool links.
 - Research Lab route with guided CSV preflight, explicit event/time-unit mapping, observation-propensity checks and data-dictionary export.
+- Shared `sharedCsvPreflight` contract on Hospital and Fairness pages, including patient-level versus aggregate-summary detection, follow-up/event/risk checks, duplicate detection, identifier-header flags and a common data-dictionary panel.
+- Privacy-conscious tab-session portfolio report aggregating Overview, Evidence, completed Hospital/Fairness runs and Research Lab summaries into JSON, print-ready HTML and CSV. Patient rows, direct identifiers, uploaded files and Predictor profile inputs are not persisted in the portfolio.
 - Aalen–Johansen cumulative-incidence analysis and focused general-right-censoring calibration of supplied lower bounds.
 - IPCW subgroup threshold metrics, calibration intercept/slope diagnostics, centre-aware bootstrap intervals and explicit resampling-unit labels.
 - Deterministic synthetic transport stress testing with baseline, censoring, hazard, case-mix, centre, informative-censoring and missingness scenarios.
@@ -84,7 +86,7 @@ These are research-validity requirements, not interface restrictions to remove.
 
 | Priority | Work item | Completion gate |
 | --- | --- | --- |
-| P1 | Extend the report studio to assemble results from every application page into one cross-page portfolio report, including profile explanations and local Hospital/Fairness exports. | One versioned result schema feeds the relevant page views and report; parity tests cover every exported figure/table. |
+| P1 | Expand the cross-page portfolio report from aggregate summaries to a unified provenance schema and selectively reproducible chart/table attachments. Predictor profile values remain excluded unless a user initiates an explicit one-off export. | One versioned result schema feeds the relevant page views and report; parity tests cover every exported figure/table; privacy review confirms no source rows are retained. |
 | P1 | Add multiplicity-aware subgroup disparity summaries and prespecified subgroup decision curves to the primary Fairness workflow. | Estimands, reference groups, uncertainty and multiplicity handling are pre-specified; no universal fairness score is used. |
 | P1 | Add the cause-specific Cox workflow to the browser report studio; the Python cause-specific Cox utility and Aalen–Johansen browser cumulative incidence are separate analyses today. | Competing-event coding and estimand are consistent; unit tests and Python/browser parity cover the model. |
 | P1 | Independent method review and expanded simulation for the focused general-right-censoring survival lower-bound calibration implementation. | Review confirms the exact implemented selector, assumptions, positivity handling and any claim made; no finite-sample guarantee is claimed without the full theorem procedure. |
@@ -94,11 +96,11 @@ These are research-validity requirements, not interface restrictions to remove.
 
 ## Release verification
 
-- The most recent pre-change `CI and deploy` run on the preserved launcher-icon branch completed successfully for its web and Python jobs.
-- The interface changes in this commit are covered by newly added Playwright regression tests and will be exercised by the repository CI on the updated pull request.
-- The project’s existing test suite and Python/browser parity remain release gates; this commit does not replace them.
-- A source-level review is not a substitute for a real browser run. The new CI result must be checked before merging.
-- The daily-maintenance workflow’s previous owner-PR startup failure is targeted by the new no-op job; its next run is the verification point.
+- The preceding v1.1 research-workbench commit passed Python, JavaScript and Playwright checks; the current shared-intake and portfolio additions require the new CI run below to finish successfully before merge.
+- New Node tests cover shared intake mapping, invalid statuses/probabilities, aggregate-summary detection, identifier-value exclusion and portfolio sanitisation/exports.
+- New Playwright tests exercise the Hospital/Fairness shared preflight panels and the cross-page aggregate portfolio download.
+- Source review and tests do not replace independent methodology review or prospective validation.
+- A separate daily-maintenance workflow has previously reported an owner-PR `startup_failure` with no job logs; its cause is not established by the available workflow results.
 
 ## Reproducible checks
 
