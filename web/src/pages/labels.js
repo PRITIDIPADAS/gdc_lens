@@ -3,6 +3,7 @@ import { loadResults } from '../lib/data.js';
 import { figure, forest, xy, bars, niceTicks, SERIES } from '../lib/charts.js';
 import { seg, table, section } from '../lib/ui.js';
 import { labelEstimators, mulberry32, simulateOnce } from '../lib/stats.js';
+import { recordPortfolioResult } from '../lib/portfolio.js';
 
 const GROUPS = ['TCGA', 'METABRIC (all)', 'M1', 'M2', 'M3', 'M4', 'M5'];
 const GNAME = { TCGA: 'TCGA-BRCA (GDC)', 'METABRIC (all)': 'METABRIC, all five cohorts', M1: 'METABRIC cohort 1', M2: 'METABRIC cohort 2', M3: 'METABRIC cohort 3', M4: 'METABRIC cohort 4', M5: 'METABRIC cohort 5' };
@@ -175,6 +176,14 @@ function ranking(res) {
 export async function render(root) {
   const res = await loadResults();
   const t = res.label_bias.find(r => r.group === 'TCGA' && r.horizon === 36);
+  const m = res.label_bias.find(r => r.group === 'METABRIC (all)' && r.horizon === 36);
+  recordPortfolioResult({
+    id:'labels',route:'labels',title:'Censoring and binary-label bias analysis',
+    summary:{cohorts_with_estimable_bias:res.label_bias.filter(r=>r.horizon===36&&Number.isFinite(r.bias_naive)).length,tcga_unknown_36m:t?.unknown_status,metabric_unknown_36m:m?.unknown_status},
+    metrics:{tcga_naive_mortality_36m:t?.naive,tcga_kaplan_meier_mortality_36m:t?.km,tcga_dropped_mortality_36m:t?.drop,metabric_naive_mortality_36m:m?.naive,metabric_kaplan_meier_mortality_36m:m?.km},
+    evidence_type:'precomputed retrospective cohort analysis',
+    notes:['Censoring before the horizon is not a known non-event. These are cohort-level retrospective estimates.'],
+  });
   root.append(h('div', { class: 'wrap' },
     h('div', { class: 'page-head' }, h('h1', { text: 'How labels mislead when follow-up is short' }),
       h('p', { class: 'lede', text: `A common shortcut turns survival data into a yes or no label: died within 3 years or not. Patients last seen alive before 3 years are counted as survivors, or dropped. In TCGA that is ${fmt.pct(t.unknown_status)} of patients.` })),
