@@ -297,6 +297,7 @@ export async function render(root) {
     id:'evidence',route:'evidence',title:'Held-out site evidence analysis',
     summary:{evaluation_sites:res.cohorts.length,site_metric_rows:heldOutSiteRows.length,pre_specified_hypotheses:Object.keys(res.verdicts || {}).length},
     metrics:{pooled_uno_c:pooledUno?.est,pooled_uno_ci_lower:pooledUno?.lo,pooled_uno_ci_upper:pooledUno?.hi,site_prediction_interval_lower:pooledUno?.pi_lo,site_prediction_interval_upper:pooledUno?.pi_hi},
+    evaluation_summary:{schema:'gdclens.evaluation_summary.v1',kind:'held_out_site_validation',model_identifier:'GDC Lens clinical Cox model',population:'Six held-out public TCGA-BRCA / METABRIC cohorts',endpoint:'All-cause overall survival',horizon_months:36,validation_design:'Each site held out in turn; pooled across six external cohort partitions',censoring_method:'Censoring-aware Uno concordance and Kaplan–Meier calibration',estimates:{pooled_uno_c:pooledUno?.est??null,pooled_uno_ci_lower:pooledUno?.lo??null,pooled_uno_ci_upper:pooledUno?.hi??null,site_prediction_interval_lower:pooledUno?.pi_lo??null,site_prediction_interval_upper:pooledUno?.pi_hi??null,site_rows:heldOutSiteRows.length}},
     aggregate_tables:{
       held_out_site_discrimination:{
         scope:'cohort_aggregate',caption:'Site-level held-out discrimination for the deployed clinical model at 36 months.',
