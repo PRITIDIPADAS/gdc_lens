@@ -225,26 +225,34 @@ export async function render(root) {
 
   async function readFile(file) {
     // No arbitrary application-level upload ceiling; the browser/device memory budget still applies.
-    run(await file.text(), file.name);
+    try { await run(await file.text(), file.name); }
+    catch (error) { clear(status); status.append(note('The selected file could not be read: ' + String(error.message || error), 'warn')); }
   }
   async function useDemo() {
-    try { const r = await fetch(demoUrl()); if (!r.ok) throw new Error(String(r.status)); run(await r.text(), 'demo_hospital.csv (synthetic)'); } catch (e) { clear(status); status.append(note(`Could not load the example file (${e.message}).`)); }
+    try { const r = await fetch(demoUrl()); if (!r.ok) throw new Error(String(r.status)); await run(await r.text(), 'demo_hospital.csv (synthetic)'); }
+    catch (e) { clear(status); status.append(note(`Could not load the example file (${e.message}).`)); }
   }
   const remove = () => { token++; clear(status); clear(out); removePortfolioResult('hospital'); };
 
   async function run(text, name) {
     const me = ++token;
-    clear(status); clear(out);
-    const parsed = parseCsv(text);
-    const map = mapColumns(parsed.header);
-    const timeIndex = map.time ?? map.timeDays ?? map.timeYears;
-    const timeColumn = Number.isInteger(timeIndex) ? parsed.header[timeIndex] : null;
-    const eventColumn = Number.isInteger(map.event) ? parsed.header[map.event] : null;
-    const intakeRows = parsed.rows.map(values => Object.fromEntries(parsed.header.map((key, index) => [key, values[index] ?? ''])));
-    const intake = sharedCsvPreflight(intakeRows, {
-      profile: 'hospital', timeCol: timeColumn, eventCol: eventColumn,
-      timeUnit: map.timeDays != null ? 'days' : map.timeYears != null ? 'years' : 'months', horizon: 36,
-    });
+    clear(status); clear(out); removePortfolioResult('hospital');
+    let parsed, intake;
+    try {
+      parsed = parseCsv(text);
+      const map = mapColumns(parsed.header);
+      const timeIndex = map.time ?? map.timeDays ?? map.timeYears;
+      const timeColumn = Number.isInteger(timeIndex) ? parsed.header[timeIndex] : null;
+      const eventColumn = Number.isInteger(map.event) ? parsed.header[map.event] : null;
+      const intakeRows = parsed.rows.map(values => Object.fromEntries(parsed.header.map((key, index) => [key, values[index] ?? ''])));
+      intake = sharedCsvPreflight(intakeRows, {
+        profile: 'hospital', timeCol: timeColumn, eventCol: eventColumn,
+        timeUnit: map.timeDays != null ? 'days' : map.timeYears != null ? 'years' : 'months', horizon: 36,
+      });
+    } catch (error) {
+      status.append(note('The selected file could not be parsed: ' + String(error.message || error), 'warn'));
+      return;
+    }
     const { patients, report } = readPatients(parsed);
     status.append(preflightPanel(intake, 'hospital-shared-preflight'));
     status.append(readingReport(name, report));
