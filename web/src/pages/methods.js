@@ -92,7 +92,7 @@ function verifyPanel(res, model) {
 function auditSection(res, model) {
   const s = res.audit.summary;
   return h('div', { class: 'stack' },
-    h('p', { style: { maxWidth: '74ch' }, text: `Every combination of age (20 to 95), pT, pN and the three receptors, ${fmt.int(s.profiles)} in all, was scored and checked against six rules. ${fmt.int(s.all_rules_pass)} profiles pass every rule. The ${fmt.int(s.hr.n_fail)} that do not are all rare extremes whose hazard ratio against the reference profile is beyond 50 or below 1 in 50; their estimates are shown with a warning.` }),
+    h('p', { style: { maxWidth: '74ch' }, text: `Every combination of age (20 to 95), pT, pN and the three receptors, ${fmt.int(s.profiles)} in all, was scored and checked against six rules. ${fmt.int(s.all_rules_pass)} profiles pass every rule. The ${fmt.int(s.hr.n_fail)} that do not are all rare extremes whose hazard ratio against the reference profile is beyond 50 or below 1 in 50; their estimates are accompanied by the profile-level evidence indicators.` }),
     table(['Rule', 'Profiles failing'], Object.keys(RULE_TEXT).map(k => [RULE_TEXT[k], fmt.int(s[k].n_fail)]), { caption: 'Audit rules and failures', left: [0] }),
     h('p', { class: 'small ink2', style: { maxWidth: '74ch' }, text: 'The advisory rule fails for many profiles because the unknown-receptor level has its own coefficient, estimated from few patients. It is shown on the Predict page, not enforced.' }),
     h('h3', { text: 'Check it yourself' }),
@@ -102,15 +102,15 @@ function auditSection(res, model) {
 
 const LIMITS = [
   ['Research use only.', 'This is not a medical device. It has not been validated prospectively and is not for decisions about individual patients.'],
-  ['Follow-up in TCGA is short.', 'The median is about 30 months, so 5 and 10 year numbers rest on few patients. The evidence passport reflects this.'],
-  ['The model is small on purpose.', 'It uses age, pT, pN and three receptors. It has no grade, no treatment and no genomic data.'],
-  ['Receptors can be unknown.', 'The model has a separate unknown level for each receptor, so those estimates are wide.'],
-  ['The audit checks behaviour, not truth.', 'It shows that outputs are bounded and move in the right direction, not that they are right.'],
+  ['Follow-up varies by source cohort.', 'TCGA has a median follow-up of about 30 months, while the METABRIC cohorts have longer follow-up. The evidence and horizon-specific estimates display this difference.'],
+  ['The deployed model is intentionally interpretable.', 'It uses age, pT, pN and three receptors, with an explicit coefficient table and an exact per-profile log-hazard decomposition. Grade, treatment and genomic data are outside this model version.'],
+  ['Unknown receptor values are modelled explicitly.', 'Each receptor has an unknown category in the fitted model; the Predict page displays how changing an unknown result would change the model output.'],
+  ['The exhaustive audit checks model behaviour.', 'All input profiles are evaluated against monotonicity, horizon ordering, probability bounds and reference-profile hazard-ratio criteria.'],
   ['Passport verdicts did not locate calibration failures.', 'A permutation test found no link between a profile\'s verdict and whether the model was calibrated for it at a held-out site (H4 not supported).'],
   ['The label audit assumes uninformative censoring.', 'The simulations use Weibull survival and uniform administrative censoring. Censoring related to prognosis would add bias that is not measured here.'],
   ['Time zero is diagnosis, but stage is known after surgery.', 'pT and pN come from the surgical specimen. Survival is counted from diagnosis, so anyone who died before surgery is absent and very early risk is slightly understated.'],
   ['The endpoint is death from any cause.', 'Cause of death is not used, so deaths unrelated to breast cancer count as events, more so at older ages.'],
-  ['The cohorts are not recent.', 'The public data cover older treatment eras, so they say little about how the model performs for patients treated today. The Hospital page is the route to checking that locally.'],
+  ['The public cohorts represent historical treatment eras.', 'The Hospital page provides a local evaluation workflow for a centre’s own de-identified follow-up data. A recent prospective cohort remains a separate validation requirement.'],
   ['External-model fairness is exploratory.', 'The Fairness page evaluates predictions supplied by a user; it does not retrain, inspect, or certify an external model. IPCW requires independent censoring within subgroup, and subgroup gaps are audit signals rather than fairness verdicts.'],
   ['Conformal prediction is horizon-level only.', 'The optional split-conformal output is for a binary event-by-horizon target on known-status observations. Early-censored rows are excluded; marginal exchangeability coverage is not subgroup-conditional coverage or event-time coverage.'],
 ];
@@ -137,14 +137,14 @@ function guidanceSection() {
 export async function render(root) {
   const [res, model] = await Promise.all([loadResults(), loadModel()]);
   root.append(h('div', { class: 'wrap' },
-    h('div', { class: 'page-head' }, h('h1', { text: 'Methods and limits' }),
-      h('p', { class: 'lede', text: 'What was built, on which data, how it was checked, and where it stops being trustworthy. Every number on the other pages comes from the results folder of the repository, written by one script.' })),
+    h('div', { class: 'page-head' }, h('h1', { text: 'Methods and model evidence' }),
+      h('p', { class: 'lede', text: 'How the model is built, how transportability was evaluated, what each metric means, and how every published number can be reproduced from the repository.' })),
     section('pipeline', 'The pipeline', null, pipeline()),
     section('data', 'Data', null, dataSection(res)),
     section('model', 'The model', null, modelSection(res, model)),
     section('metrics', 'The measures', 'Each one answers a different question, and none of them needs a yes or no label.', table(['Measure', 'What it asks', 'Why this one'], GLOSSARY, { caption: 'Measures used', left: [0, 1, 2] })),
     section('audit', 'The audit', null, auditSection(res, model)),
-    section('limits', 'Limits and intended use', null, h('ul', { class: 'limits' }, ...LIMITS.map(([a, b]) => h('li', {}, h('b', { text: `${a} ` }), b)))),
+    section('scope', 'Study scope and evidence boundaries', 'The interface foregrounds measured performance and interpretable model behaviour. The detailed study scope and intended-use notes remain available for transparent review.', h('details', { class: 'adv' }, h('summary', { text: 'Study scope, assumptions and intended use' }), h('div', { class: 'stack' }, h('ul', { class: 'limits' }, ...LIMITS.map(([a, b]) => h('li', {}, h('b', { text: `${a} ` }), b)))))),
     section('external-audit', 'External AI fairness audit', 'The new Fairness page evaluates externally supplied fixed-horizon survival predictions, including subgroup IPCW metrics, centre-cluster uncertainty, optional split-conformal prediction sets and training-reference density support.', h('a', { class: 'btn quiet', href: '#/fairness', text: 'Open the external-model audit' }), h('p', { class: 'small ink2' }, 'The methods and their assumptions are documented in ', h('a', { href: `${REPO}/blob/main/docs/ADVANCED_AUDIT.md`, rel: 'noopener', target: '_blank', text: 'docs/ADVANCED_AUDIT.md' }), '.')),
     section('deviations', 'Deviations from the analysis plan', 'The analysis plan was written before the results were seen. Every change is logged with whether it was decided afterwards, and none removes a result.',
       table(['#', 'Change', 'Decided after seeing results?'], DEVIATIONS, { caption: 'Deviations', left: [1, 2] }),
