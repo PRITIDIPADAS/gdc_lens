@@ -146,7 +146,7 @@ function renderResults(host, report, conformal, density, overallBins, manifest) 
   const manifestSection = section('fairness-manifest', 'Reproducibility manifest',
     'A compact record of the run configuration and input fingerprint. The original uploaded file and patient rows are not included.',
     h('div', { class: 'panel stack' },
-      h('div', { class: 'kv' },
+      h('dl', { class: 'kv' },
         h('dt', { text: 'Audit schema' }), h('dd', { text: manifest.schema_version }),
         h('dt', { text: 'Engine' }), h('dd', { text: manifest.engine }),
         h('dt', { text: 'Rows in source' }), h('dd', { text: fmt.int(manifest.input.row_count) }),
