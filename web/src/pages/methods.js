@@ -4,6 +4,8 @@ import { figure, xy, SERIES } from '../lib/charts.js';
 import { table, section, note, scrollable } from '../lib/ui.js';
 import { auditGrid, maxRiskDifference, RULE_TEXT } from '../lib/audit.js';
 import { GUIDANCE } from '../lib/guidance.js';
+import { recordPortfolioResult } from '../lib/portfolio.js';
+import { createRunManifest } from '../lib/manifest.js';
 
 const REPO = 'https://github.com/PRITIDIPADAS/gdc_lens';
 const TERM = {
@@ -12,7 +14,7 @@ const TERM = {
   ER_neg: 'ER negative (against positive)', ER_unk: 'ER unknown', PR_neg: 'PR negative (against positive)', PR_unk: 'PR unknown', HER2_pos: 'HER2 positive (against negative)', HER2_unk: 'HER2 unknown',
 };
 
-const pipeline = () => h('ol', { class: 'steps' }, ...[
+const pipeline = () => h('ul', { class: 'steps' }, ...[
   ['Harmonise', 'TCGA-BRCA from the GDC and five METABRIC cohorts from cBioPortal, put on the same definitions.'],
   ['Fit one model', 'A Cox model on age (a smooth curve), pT and pN as steps, and ER, PR and HER2 with an explicit unknown level.'],
   ['Test on a new site', 'Leave one site out, fit on the other five, score the one left out. Six sites give six tests, pooled with a random-effects model.'],
@@ -136,6 +138,13 @@ function guidanceSection() {
 
 export async function render(root) {
   const [res, model] = await Promise.all([loadResults(), loadModel()]);
+  recordPortfolioResult({
+    id:'methods',route:'methods',title:'Methods and model documentation',
+    summary:{evaluation_cohorts:res.cohorts.length,model_predictors:6,endpoint:'all-cause overall survival',validation_design:'leave-one-cohort-out retrospective evaluation'},
+    evidence_type:'repository methods and model specification',
+    run_manifest:createRunManifest({route:'methods',engine:'browser-rendered methods and model documentation',sourceKind:'repository methods and cohort metadata',sourceRows:res.cohorts.reduce((sum,item)=>sum+(item.n||0),0),modelIdentifier:'GDC Lens clinical Cox model',configuration:{endpoint:'all-cause overall survival',predictors:6,validation_design:'leave-one-cohort-out'}}),
+    notes:['The model is a research object. Software and retrospective validation do not establish clinical approval or prospective performance.'],
+  });
   root.append(h('div', { class: 'wrap' },
     h('div', { class: 'page-head' }, h('h1', { text: 'Methods and model evidence' }),
       h('p', { class: 'lede', text: 'How the model is built, how transportability was evaluated, what each metric means, and how every published number can be reproduced from the repository.' })),

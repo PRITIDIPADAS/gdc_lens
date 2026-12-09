@@ -1,8 +1,10 @@
-import { h, svg, clear, fmt, debounce } from '../lib/dom.js';
+import { h, svg, clear, fmt, debounce, download } from '../lib/dom.js';
 import { loadModel, loadGrid, loadResults } from '../lib/data.js';
 import { figure, xy, SERIES } from '../lib/charts.js';
-import { seg } from '../lib/ui.js';
-import { gridIndex, rint, clamp, AGE_MIN, AGE_MAX, profileContributions } from '../lib/model.js';
+import { seg, table, note } from '../lib/ui.js';
+import { recordPortfolioResult } from '../lib/portfolio.js';
+import { createRunManifest } from '../lib/manifest.js';
+import { gridIndex, rint, clamp, AGE_MIN, AGE_MAX, profileContributions, oneVariableComparisons } from '../lib/model.js';
 
 const DEFAULTS = { age: 58, T: 2, N: 0, ER: 'pos', PR: 'pos', HER2: 'neg', kappa: 1 };
 const PRESETS = [
@@ -63,7 +65,7 @@ function buildPassport(model, grid, res, p) {
 
 function contributionPanel(model, profile) {
   const result = profileContributions(model, profile);
-  return h('div', { class: 'impact-panel stack' },
+  return h('div', { class: 'impact-panel stack', id: 'predict-feature-contributions' },
     h('div', { class: 'row wrap', style: { alignItems: 'baseline', justifyContent: 'space-between' } },
       h('h3', { text: 'What drives this model score?' }),
       h('span', { class: 'evidence-pill', text: 'Exact model decomposition' })),
@@ -97,6 +99,7 @@ function dumbbell(a, b, max, w = 260) {
 export async function render(root, ctx) {
   const [model, grid, res] = await Promise.all([loadModel(), loadGrid(), loadResults()]);
   let state = readParams(ctx.params);
+  let compareA = null, compareB = null;
 
   // ----- composer
   const ageNum = h('input', { type: 'number', min: AGE_MIN, max: AGE_MAX, step: 1, value: state.age, id: 'age-num', 'aria-label': 'Age in years' });
@@ -154,7 +157,7 @@ export async function render(root, ctx) {
 
     clear(results);
 
-    results.append(h('div', { class: 'evidence-summary stack' },
+    results.append(h('div', { class: 'evidence-summary stack', id: 'predict-profile-evidence' },
       h('div', { class: 'row wrap', style: { justifyContent: 'space-between', alignItems: 'baseline' } },
         h('h2', { text: 'Profile evidence' }),
         h('span', { class: 'evidence-pill', text: within + ' of 5 criteria within range' })),
@@ -166,7 +169,7 @@ export async function render(root, ctx) {
       h('p', { class: 'small ink2', text: 'The profile indicators describe the amount and pattern of evidence represented in the six training cohorts. The model estimate is displayed alongside them for every profile.' }),
     ));
 
-    const est = h('div', { class: 'estimate' },
+    const est = h('div', { class: 'estimate', id: 'predict-risk-estimate' },
       peopleArray(r36, lo, hi),
       h('div', {},
         h('div', { class: 'est-big' }, fmt.pct(r36, r36 < 0.1 ? 1 : 0).replace('%', ''), h('small', { text: '% within 3 years' })),
@@ -184,7 +187,7 @@ export async function render(root, ctx) {
     );
     results.append(est);
 
-    results.append(h('div', { class: 'stack' },
+    results.append(h('div', { class: 'stack', id: 'predict-evidence-indicators' },
       h('h3', { text: 'Evidence indicators' }),
       h('div', { class: 'ledger', role: 'list' }, COMP.map((key, j) => {
         const tier = pp.L[j];
@@ -199,6 +202,92 @@ export async function render(root, ctx) {
     ));
 
     results.append(contributionPanel(model, p));
+    const saveExplanation = h('button', { class: 'btn quiet', type: 'button', text: 'Add aggregate profile explanation to this tab report', onclick: () => {
+      const detail = profileContributions(model, p);
+      recordPortfolioResult({
+        id: 'predictor-profile', route: 'predict', title: 'User-selected aggregate profile explanation',
+        summary: { saved_by_explicit_user_action: true, patient_input_values_saved: false },
+        metrics: {
+          estimated_3_year_risk: r36, estimated_5_year_risk: r60, estimated_10_year_risk: r120,
+          combined_relative_hazard: detail.combinedRelativeHazard,
+          age_log_hazard_contribution: detail.parts.find(x => x.feature === 'age')?.logHazard,
+          pT_log_hazard_contribution: detail.parts.find(x => x.feature === 'T')?.logHazard,
+          pN_log_hazard_contribution: detail.parts.find(x => x.feature === 'N')?.logHazard,
+          ER_log_hazard_contribution: detail.parts.find(x => x.feature === 'ER')?.logHazard,
+          PR_log_hazard_contribution: detail.parts.find(x => x.feature === 'PR')?.logHazard,
+          HER2_log_hazard_contribution: detail.parts.find(x => x.feature === 'HER2')?.logHazard,
+        },
+        evidence_type: 'user-initiated local model explanation; no profile input values are stored',
+        run_manifest: createRunManifest({route:'predict',engine:'browser-local profile explanation',sourceKind:'user-initiated model explanation; input values excluded',modelIdentifier:'GDC Lens clinical Cox model ' + String(model.version || 'bundled'),configuration:{horizons_months:[36,60,120],profile_inputs_persisted:false}}),
+        notes: ['This is a mathematical decomposition of the fitted model, not a causal explanation or treatment recommendation.'],
+      });
+      saveExplanation.textContent = 'Aggregate explanation added to this tab report';
+      saveExplanation.disabled = true;
+    } });
+    results.append(h('div', { class: 'row wrap' }, saveExplanation),
+      h('p', { class: 'small muted', text: 'The profile explanation is included in the cross-page report only after you explicitly add it. Exact age, tumour, node and receptor inputs are not stored.' }));
+    const profileName = profile => `Age ${profile.age} · pT${profile.T} · pN${profile.N} · ER ${LEVEL_LABEL[profile.ER]} · PR ${LEVEL_LABEL[profile.PR]} · HER2 ${LEVEL_LABEL[profile.HER2]}`;
+    const profileRows = profile => {
+      const relativeHazard = Math.exp(model.lp(profile) - model.lp(model.reference));
+      return {
+        description: profileName(profile),
+        risk36: model.risk(profile, 36, profile.kappa ?? 1),
+        risk60: model.risk(profile, 60, profile.kappa ?? 1),
+        risk120: model.risk(profile, 120, profile.kappa ?? 1),
+        relativeHazard,
+      };
+    };
+    const comparisonActions = h('div', { class: 'row wrap' },
+      h('button', { class: 'btn quiet', type: 'button', text: 'Save current as profile A', onclick: () => { compareA = { ...state }; drawResults(); } }),
+      h('button', { class: 'btn quiet', type: 'button', text: 'Save current as profile B', onclick: () => { compareB = { ...state }; drawResults(); } }),
+      h('button', { class: 'btn', type: 'button', text: 'Download explanation sheet (CSV)', onclick: () => {
+        const detail = profileContributions(model, p);
+        const rows = [
+          ['section','field','value'],
+          ['profile','age_years',p.age],['profile','pT',p.T],['profile','pN',p.N],
+          ['profile','ER',p.ER],['profile','PR',p.PR],['profile','HER2',p.HER2],
+          ['model estimate','risk_36_months',r36],['model estimate','risk_60_months',r60],['model estimate','risk_120_months',r120],
+          ['model estimate','local_calibration_factor',k],
+          ['model summary','combined_relative_hazard',detail.combinedRelativeHazard],
+          ...detail.parts.map(part=>['feature contribution',part.feature+'_log_hazard',part.logHazard]),
+          ...detail.parts.map(part=>['feature contribution',part.feature+'_relative_hazard',part.relativeHazard]),
+        ];
+        const content = rows.map(row=>row.map(value=>'"'+String(value ?? '').replaceAll('"','""')+'"').join(',')).join(String.fromCharCode(10));
+        download('gdc_lens_profile_explanation.csv',content,'text/csv;charset=utf-8');
+      } }),
+    );
+    let comparisonResult = null;
+    if (compareA && compareB) {
+      const a = profileRows(compareA), b = profileRows(compareB);
+      comparisonResult = table(
+        ['Measure','Profile A','Profile B','B − A'],
+        [
+          ['3-year risk',fmt.pct(a.risk36,1),fmt.pct(b.risk36,1),fmt.pts(b.risk36-a.risk36,1)],
+          ['5-year risk',fmt.pct(a.risk60,1),fmt.pct(b.risk60,1),fmt.pts(b.risk60-a.risk60,1)],
+          ['10-year risk',fmt.pct(a.risk120,1),fmt.pct(b.risk120,1),fmt.pts(b.risk120-a.risk120,1)],
+          ['Relative hazard vs model reference',fmt.num(a.relativeHazard,3)+'×',fmt.num(b.relativeHazard,3)+'×',fmt.signed(b.relativeHazard-a.relativeHazard,3)],
+        ],
+        {caption:'Side-by-side model comparison for the two locally saved profiles',left:[0]},
+      );
+    }
+    results.append(h('div',{class:'stack profile-comparison',id:'predict-profile-comparison'},
+      h('h3',{text:'Compare two profiles'}),
+      h('p',{class:'small ink2',text:'Save the current inputs as profile A, change the composer, then save profile B. The side-by-side table is calculated with the same fitted model and does not estimate a treatment effect. These temporary comparison profiles remain in this page only.'}),
+      comparisonActions,
+      compareA ? h('p',{class:'small muted',text:'Profile A: '+profileName(compareA)}) : null,
+      compareB ? h('p',{class:'small muted',text:'Profile B: '+profileName(compareB)}) : null,
+      comparisonResult || note('Save both profiles to compare their model estimates.'),
+    ));
+    results.append(note('The explanation CSV is generated only when you click its download control. It contains the input values for the profile currently displayed, together with model estimates and fitted feature contributions.'));
+
+    const scenarios = oneVariableComparisons(model, p, 36, k);
+    results.append(h('div', { class: 'stack scenario-comparison', id: 'predict-one-variable-scenarios' },
+      h('h3', { text: 'Compare one input at a time' }),
+      h('p', { class: 'small ink2', text: 'Each row changes one input from the current profile and holds the other five fixed. These are mathematical model comparisons, not causal estimates or predictions of what treatment would change.' }),
+      table(['Input', 'Current value', 'Alternative', '3-year risk', 'Change from current'], scenarios.map(row => [
+        row.feature, row.current, row.alternative, fmt.pct(row.risk, 1), fmt.pts(row.difference, 1),
+      ]), { caption: 'One-variable-at-a-time model scenario comparisons', left: [0, 1, 2] }),
+    ));
 
     // unknown receptors
     const unknown = ['ER', 'PR', 'HER2'].filter(r => p[r] === 'unk');
@@ -217,7 +306,7 @@ export async function render(root, ctx) {
     // curve
     const cur = model.curve(p, k, 120), avg = Array.from({ length: 121 }, (_, t) => [t, 1 - Math.exp(-k * model.H0(t))]);
     const ymax = Math.min(1, Math.max(0.1, Math.ceil(Math.max(cur[120].risk, avg[120][1], hi) * 10) / 10));
-    results.append(figure({
+    const survivalFigure = figure({
       title: 'Risk of death over time',
       legend: [{ name: 'This profile', color: SERIES[0], kind: 'line' }, { name: 'Average training patient', color: 'var(--muted)', kind: 'line' }],
       caption: h('span', {}, 'Cumulative probability of death from any cause, months since diagnosis. The average training patient has every input at its training mean. The vertical mark at 36 months is the 95% range from bootstrap refits; later horizons have no interval. Move along the chart with the arrow keys.'),
@@ -229,14 +318,16 @@ export async function render(root, ctx) {
           { name: 'This profile', color: SERIES[0], pts: cur.map(q => [q.t, q.risk]) },
           { name: '3-year range', color: SERIES[0], kind: 'points', pts: [[36, r36]], whisk: [[lo, hi]] }] }),
       table: () => ({ head: ['Months', 'This profile', 'Average training patient'], rows: [0, 6, 12, 24, 36, 48, 60, 84, 108, 120].map(t => [String(t), fmt.pct(cur[t].risk, 1), fmt.pct(avg[t][1], 1)]) }),
-    }));
+    });
+    survivalFigure.id = 'predict-survival-curve';
+    results.append(survivalFigure);
 
     // reassurance rule
     results.append(reassurance(res, r36));
   }
 
   function reassurance(res, r36) {
-    const out = h('div', { class: 'stack' });
+    const out = h('div', { class: 'stack', id: 'predict-risk-threshold' });
     const sel = h('select', { 'aria-label': 'Target mortality by 3 years' }, ['0.05', '0.075', '0.1'].map(a => h('option', { value: a, text: `${100 * a}%` })));
     const body = h('div', { class: 'stack' });
     const paint = () => {
@@ -259,6 +350,19 @@ export async function render(root, ctx) {
   const head = h('div', { class: 'page-head' },
     h('h1', { text: 'Explore a prognosis profile' }),
     h('p', { class: 'lede', text: 'Explore 3-, 5- and 10-year mortality estimates, the fitted model’s exact feature contributions, profile-specific evidence indicators and the survival curve.' }));
-  root.append(h('div', { class: 'wrap' }, head, h('div', { class: 'predict' }, composer, results)));
+  const jump = (label, id) => h('button', { type: 'button', text: label, onclick: () => {
+    document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: 'auto' });
+  }});
+  const resultIndex = h('nav', { class: 'page-index', 'aria-label': 'Predictor results' },
+    h('span', { class: 'page-index-label', text: 'Jump to' }),
+    jump('Profile evidence', 'predict-profile-evidence'),
+    jump('Risk estimate', 'predict-risk-estimate'),
+    jump('Evidence indicators', 'predict-evidence-indicators'),
+    jump('Feature contributions', 'predict-feature-contributions'),
+    jump('Compare profiles', 'predict-profile-comparison'),
+    jump('One-input scenarios', 'predict-one-variable-scenarios'),
+    jump('Survival curve', 'predict-survival-curve'),
+    jump('Risk threshold', 'predict-risk-threshold'));
+  root.append(h('div', { class: 'wrap' }, head, resultIndex, h('div', { class: 'predict' }, composer, results)));
   draw();
 }

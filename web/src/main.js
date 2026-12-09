@@ -1,22 +1,26 @@
 import './style.css';
-import { h, svg, clear, store, disposePage } from './lib/dom.js';
+import { h, svg, clear, store, disposePage, registerPageCleanup } from './lib/dom.js';
 
 const ROUTES = {
+  overview: { label: 'Overview', title: 'Research overview', load: () => import('./pages/overview.js') },
   predict: { label: 'Predict', title: 'Prognosis check', load: () => import('./pages/predict.js') },
   evidence: { label: 'Evidence', title: 'Evidence', load: () => import('./pages/evidence.js') },
   labels: { label: 'Label audit', title: 'Label audit', load: () => import('./pages/labels.js') },
   hospital: { label: 'Hospital', title: 'Hospital check', load: () => import('./pages/hospital.js') },
   fairness: { label: 'Fairness', title: 'External AI fairness audit', load: () => import('./pages/fairness.js') },
   live: { label: 'Live GDC', title: 'Live GDC', load: () => import('./pages/live.js') },
+  research: { label: 'Research', title: 'Research and report studio', load: () => import('./pages/research.js') },
   methods: { label: 'Methods', title: 'Methods and evidence', load: () => import('./pages/methods.js') },
 };
-const DEFAULT = 'predict';
+const NAV_ROUTES = ['overview', 'predict', 'evidence', 'labels', 'hospital', 'fairness', 'research', 'live', 'methods'];
+const DEFAULT = 'overview';
 const NAME = 'GDC Lens';
 
 const lens = () => svg('svg', { viewBox: '0 0 64 64', 'aria-hidden': 'true' },
-  svg('defs', {}, svg('linearGradient', { id: 'lensg', x1: 0, x2: 1, y1: 0, y2: 1 }, svg('stop', { offset: 0, 'stop-color': 'var(--brand-a)' }), svg('stop', { offset: 1, 'stop-color': 'var(--brand-b)' }))),
-  svg('circle', { cx: 28, cy: 28, r: 17, fill: 'none', stroke: 'url(#lensg)', 'stroke-width': 7 }),
-  svg('path', { d: 'M41 41l15 15', stroke: 'url(#lensg)', 'stroke-width': 7, 'stroke-linecap': 'round' }));
+  svg('circle', { cx: 32, cy: 32, r: 23, fill: 'none', stroke: 'var(--hema)', 'stroke-width': 2.5 }),
+  svg('circle', { cx: 32, cy: 32, r: 11, fill: 'none', stroke: 'var(--eosin)', 'stroke-width': 3 }),
+  svg('path', { d: 'M32 2v9M32 53v9M2 32h9M53 32h9', fill: 'none', stroke: 'var(--hema)', 'stroke-width': 2.5, 'stroke-linecap': 'square' }),
+  svg('circle', { cx: 32, cy: 32, r: 3, fill: 'var(--eosin)' }));
 
 const sun = () => svg('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'aria-hidden': 'true' },
   svg('circle', { cx: 12, cy: 12, r: 4 }), svg('path', { d: 'M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4' }));
@@ -56,7 +60,12 @@ function buildChrome() {
     installBtn.hidden = true;
   });
   addEventListener('appinstalled', () => { installPrompt = null; installBtn.hidden = true; });
-  const setIcon = () => { clear(themeBtn); themeBtn.append(isDark() ? sun() : moon()); };
+  const setIcon = () => {
+    clear(themeBtn);
+    themeBtn.append(isDark() ? sun() : moon());
+    themeBtn.setAttribute('aria-label', isDark() ? 'Switch to light theme' : 'Switch to dark theme');
+    themeBtn.setAttribute('aria-pressed', String(isDark()));
+  };
   themeBtn.addEventListener('click', () => {
     const next = isDark() ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', next);
@@ -65,18 +74,22 @@ function buildChrome() {
   });
   setIcon();
   const nav = h('nav', { class: 'nav', 'aria-label': 'Sections' },
-    Object.entries(ROUTES).map(([k, r]) => h('a', { href: `#/${k}`, 'data-route': k, text: r.label })));
-  top.append(h('div', { class: 'top-in' },
-    h('a', { class: 'brand', href: `#/${DEFAULT}`, 'aria-label': `${NAME}, home` }, lens(), h('span', { class: 'brand-word', text: NAME })),
-    nav, h('div', { class: 'tools' },
-      h('a', { class: 'btn quiet', href: 'https://github.com/PRITIDIPADAS/gdc_lens', target: '_blank', rel: 'noopener', text: 'Code' }),
-      installBtn, connection, themeBtn)));
+    NAV_ROUTES.map(k => h('a', { href: `#/${k}`, 'data-route': k, title: ROUTES[k].title, text: ROUTES[k].label })));
+  top.append(
+    h('div', { class: 'top-in' },
+      h('a', { class: 'brand', href: `#/${DEFAULT}` },
+        lens(),
+        h('span', { class: 'brand-copy' },
+          h('span', { class: 'brand-word', text: NAME }),
+          h('span', { class: 'brand-descriptor', text: 'Cohort transportability research' }))),
+      h('div', { class: 'tools' },
+        h('a', { class: 'btn quiet', href: 'https://github.com/PRITIDIPADAS/gdc_lens', target: '_blank', rel: 'noopener', text: 'Source code' }),
+        installBtn, connection, themeBtn)),
+    h('div', { class: 'nav-band' }, h('div', { class: 'nav-in' }, nav)));
   document.getElementById('foot').append(h('div', { class: 'foot-in' },
-    h('p', {}, 'Research workspace for model exploration and validation. GDC Lens is not a medical device and does not provide individual-care recommendations.'),
-    h('p', {}, 'Data: NCI Genomic Data Commons (TCGA-BRCA, release 46) and METABRIC through cBioPortal. Everything on these pages runs in your browser; nothing you enter is sent anywhere, except the Live GDC page, which reads public cases from the GDC.'),
-    h('p', {}, 'The application shell and previously opened analysis pages can be available offline after one successful online visit. Live GDC refresh requires a connection; uploaded CSV files stay in this browser and are not part of the app cache.'),
-    h('p', {}, 'External model subgroup auditing is also performed locally in the browser; supplied predictions are not uploaded.'),
-    h('p', {}, 'Code, analysis plan and deviations: ', h('a', { href: 'https://github.com/PRITIDIPADAS/gdc_lens', target: '_blank', rel: 'noopener', text: 'github.com/PRITIDIPADAS/gdc_lens' }), '. MIT licence. Fonts: Inter, Fraunces and JetBrains Mono (SIL Open Font License).')));
+    h('p', {}, h('b', { text: 'Research use only. ' }), 'GDC Lens is not a medical device and does not provide individual-care recommendations.'),
+    h('p', {}, 'The cohort analysis uses TCGA-BRCA through the NCI Genomic Data Commons and five METABRIC cohorts through cBioPortal. Uploaded CSV files are processed in this browser. The Live GDC page makes requests for public records.'),
+    h('p', {}, 'Code, analysis plan, deviations and results: ', h('a', { href: 'https://github.com/PRITIDIPADAS/gdc_lens', target: '_blank', rel: 'noopener', text: 'GDC Lens on GitHub' }), '. MIT licence.')));
 }
 
 function parseHash() {
@@ -84,6 +97,47 @@ function parseHash() {
   const [path, query] = raw.split('?');
   const name = ROUTES[path] ? path : DEFAULT;
   return { name, params: new URLSearchParams(query || '') };
+}
+
+
+function installPageIndex(root) {
+  if (root.querySelector('.research-quick-access') || root.querySelector('.page-index')) return;
+  let observer = null;
+  let nav = null;
+  let lastSignature = '';
+  const refresh = () => {
+    const sections = [...root.querySelectorAll('section.section[id]')]
+      .map(section => ({ id: section.id, title: section.querySelector('.section-head h2')?.textContent?.trim() || '' }))
+      .filter(item => item.title);
+    const pageHead = root.querySelector('.page-head');
+    if (!pageHead || sections.length < 4) {
+      nav?.remove();
+      nav = null;
+      lastSignature = '';
+      return;
+    }
+    const signature = sections.map(item => item.id + '\u0000' + item.title).join('\u0001');
+    if (!nav) {
+      nav = h('nav', { class: 'page-index', 'aria-label': 'On this page' });
+      pageHead.after(nav);
+    }
+    if (signature !== lastSignature) {
+      lastSignature = signature;
+      nav.replaceChildren(
+        h('span', { class: 'page-index-label', text: 'On this page' }),
+        ...sections.map(({ id, title }) => h('button', {
+          type: 'button',
+          text: title,
+          onclick: () => document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: 'auto' }),
+        })),
+      );
+    }
+  };
+  refresh();
+  if (typeof MutationObserver !== 'function') return;
+  observer = new MutationObserver(refresh);
+  observer.observe(root, { childList: true, subtree: true, characterData: true });
+  registerPageCleanup(() => observer?.disconnect(), root);
 }
 
 let token = 0;
@@ -121,6 +175,7 @@ async function show() {
     };
 
     await mod.render(stage, ctx);
+    if (my === token) installPageIndex(stage);
     if (my !== token) {
       disposePage(stage);
       return;

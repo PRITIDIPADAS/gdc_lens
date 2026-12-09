@@ -2,6 +2,8 @@ import { h, clear, fmt, tidy } from '../lib/dom.js';
 import { loadResults } from '../lib/data.js';
 import { figure, forest, xy, SERIES, niceTicks } from '../lib/charts.js';
 import { table, section } from '../lib/ui.js';
+import { recordPortfolioResult } from '../lib/portfolio.js';
+import { createRunManifest } from '../lib/manifest.js';
 
 const SITES = ['TCGA', 'M1', 'M2', 'M3', 'M4', 'M5'];
 const SITE_NAME = { TCGA: 'TCGA-BRCA (GDC)', M1: 'METABRIC cohort 1', M2: 'METABRIC cohort 2', M3: 'METABRIC cohort 3', M4: 'METABRIC cohort 4', M5: 'METABRIC cohort 5' };
@@ -289,6 +291,29 @@ function exploratory(res) {
 
 export async function render(root) {
   const res = await loadResults();
+  const pooledUno = res.pooled_metrics.find(row => row.model === 'clinical' && row.horizon === 36 && row.metric === 'uno_c');
+  const heldOutSiteRows = res.site_metrics.filter(row => row.model === 'clinical' && row.horizon === 36);
+  recordPortfolioResult({
+    id:'evidence',route:'evidence',title:'Held-out site evidence analysis',
+    summary:{evaluation_sites:res.cohorts.length,site_metric_rows:heldOutSiteRows.length,pre_specified_hypotheses:Object.keys(res.verdicts || {}).length},
+    metrics:{pooled_uno_c:pooledUno?.est,pooled_uno_ci_lower:pooledUno?.lo,pooled_uno_ci_upper:pooledUno?.hi,site_prediction_interval_lower:pooledUno?.pi_lo,site_prediction_interval_upper:pooledUno?.pi_hi},
+    evaluation_summary:{schema:'gdclens.evaluation_summary.v1',kind:'held_out_site_validation',model_identifier:'GDC Lens clinical Cox model',population:'Six held-out public TCGA-BRCA / METABRIC cohorts',endpoint:'All-cause overall survival',horizon_months:36,validation_design:'Each site held out in turn; pooled across six external cohort partitions',censoring_method:'Censoring-aware Uno concordance and Kaplan–Meier calibration',estimates:{pooled_uno_c:pooledUno?.est??null,pooled_uno_ci_lower:pooledUno?.lo??null,pooled_uno_ci_upper:pooledUno?.hi??null,site_prediction_interval_lower:pooledUno?.pi_lo??null,site_prediction_interval_upper:pooledUno?.pi_hi??null,site_rows:heldOutSiteRows.length}},
+    aggregate_tables:{
+      held_out_site_discrimination:{
+        scope:'cohort_aggregate',caption:'Site-level held-out discrimination for the deployed clinical model at 36 months.',
+        columns:['site','patients','deaths','uno_c','uno_c_lower_95','uno_c_upper_95'],
+        rows:heldOutSiteRows.map(row=>[SITE_NAME[row.site]||row.site,row.n,row.deaths,row.uno_c,row.uno_c-1.96*row.uno_c_se,row.uno_c+1.96*row.uno_c_se]),
+      },
+      pooled_model_discrimination:{
+        scope:'cohort_aggregate',caption:'Pooled held-out Uno concordance and prediction intervals for models evaluated on the same retrospective cohorts.',
+        columns:['model','pooled_uno_c','lower_95','upper_95','prediction_interval_lower','prediction_interval_upper','i_squared'],
+        rows:res.pooled_metrics.filter(row=>row.horizon===36&&row.metric==='uno_c').map(row=>[MODEL_NAME[row.model]||row.model,row.est,row.lo,row.hi,row.pi_lo,row.pi_hi,row.i2]),
+      },
+    },
+    evidence_type:'precomputed held-out cohort analysis',
+    run_manifest:createRunManifest({route:'evidence',engine:'browser-rendered held-out evidence',sourceKind:'repository-held-out cohort results',sourceRows:res.cohorts.reduce((sum,item)=>sum+(item.n||0),0),modelIdentifier:'GDC Lens clinical Cox model',configuration:{model:'clinical',horizon_months:36,held_out_sites:res.cohorts.length,pooled_metric:'Uno concordance'}}),
+    notes:['Discrimination and calibration are separate: a pooled Uno C does not establish transportable absolute risk.'],
+  });
   root.append(h('div', { class: 'wrap' },
     h('div', { class: 'page-head' }, h('h1', { text: 'What the evidence shows' }),
       h('p', { class: 'lede', text: 'One model, six sites. Each site is held out in turn: the model is fitted on the other five and scored on the one it never saw. Five hypotheses were written down before any of these results existed, and each is reported below whichever way it came out.' })),

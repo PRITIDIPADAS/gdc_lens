@@ -1,5 +1,21 @@
 # GDC Lens: innovation and award-readiness roadmap
 
+## Implementation update — research workbench and judge-facing interface (v1.1)
+
+The feature branch now includes a dedicated Research Lab and an evidence-first Overview route. The Overview puts the research question, held-out cohort size, pooled discrimination, site-level observed/expected spread, the TCGA censoring example and research-use boundaries on the opening screen. Navigation is organised around the study and tools rather than a feature-card grid.
+
+The Research Lab adds guided CSV preflight with explicit mapping, time-unit checks, event coding, probability and observation-propensity validation, duplicate detection, known-horizon counts, early-censoring counts and a de-identified data dictionary. It includes Aalen–Johansen cumulative incidence, focused calibration of externally supplied survival lower bounds under general right-censoring assumptions, IPCW subgroup threshold metrics with calibration diagnostics and uncertainty, and deterministic known-truth transport stress scenarios.
+
+The report studio exports a versioned JSON report, print-ready HTML (which can be printed or saved as PDF from the browser), metrics CSV and data dictionary CSV. Its provenance records exact input bytes and SHA-256, application version, Git commit where supplied by the build, analysis mappings and configuration, seeds, runtime details and the checksum of the bundled GDC Lens reference model. An external model is not represented as checksummed unless its artifact is actually supplied; the operator-entered identifier remains explicitly unverified.
+
+The Predictor now provides a one-variable-at-a-time comparison for age, pT, pN, ER, PR and HER2, with the same canonical model function used for the displayed risks. These are mathematical model comparisons, not causal counterfactuals. The browser survival reverse-KM helper uses a sorted curve and binary-search queries to avoid repeated full scans during bootstrap.
+
+The interface has an editorial paper/charcoal/oxide/field-green palette, static navigation, no sticky prediction column, non-sticky table headers, restrained panels, responsive navigation and a judge-facing overview. The page-lifecycle and tooltip-dismissal fixes from the earlier engineering pass remain in place. New Node tests and Playwright coverage exercise the Research Lab and opening Overview.
+
+**This does not make the project clinically validated.** The retrospective analysis remains retrospective. Prospective multi-centre validation, independent clinical/statistical review, and any required governance or regulatory process still need external data and people; they cannot be manufactured by interface or simulation code.
+
+---
+
 ## Implementation update — calibration and subgroup expansion
 
 The browser application now supports analyst-selected subgroup columns without a fixed three-field interface. It reports each selected attribute, all pairwise combinations and one joint intersection across the complete selected set. Calibration-bin count is configurable up to the number of input records. Centre-bootstrap replicate count is also exposed in the interface.
@@ -51,160 +67,83 @@ The design principle is **evidence first, not warning first**. The primary inter
 
 The model-contribution panel is a decomposition of the fitted equation. It is not a causal attribution, an estimate of treatment effect or a recommendation to change a clinical feature.
 
-## 3. Priority roadmap
+## 3. Completion status and remaining roadmap
 
-### P0 — Finish the evidence-first release
+### P0 — Research workbench foundations
 
-These items should be completed before adding additional model families.
+**A. Guided data intake and cohort preflight — implemented in Research Lab.**
 
-**A. Data intake and cohort preflight**
+The Research Lab now infers unique field aliases, lets the analyst map columns, requires a time unit where it cannot be inferred, validates event coding and risk/observation-propensity bounds, identifies duplicates, and reports known-horizon status, early censoring, follow-up, centre counts and a data dictionary. The shared intake module is now also used before the Hospital and Fairness analyses. It applies the same time/event/risk/propensity checks, checks selected subgroup fields, flags duplicate rows and possible direct-identifier headers, and blocks files that look like aggregate summary tables rather than patient-level observations. The Hospital page retains its model-specific age/pT/pN and eligibility parser as a second validation layer; the Fairness page retains its full subgroup-audit checks. The shared intake returns aggregate metadata only and does not carry source patient rows into the portfolio export.
 
-Build a guided CSV import flow for the Hospital and Fairness pages:
-- infer likely column mappings while allowing the operator to confirm them;
-- validate event coding, time units, missingness, duplicated rows, probability bounds and centre identifiers;
-- show cohort counts, event counts, median follow-up, known horizon status and early censoring before an analysis runs;
-- distinguish patient-level records from summary-level data;
-- provide a privacy statement that files stay in the browser;
-- create a data dictionary export without patient identifiers.
+**B. Versioned provenance — shared run manifest implemented across all pages.**
 
-Acceptance: malformed or ambiguous files are refused with a field-level explanation; valid files produce identical results after export and re-import.
+The common `gdclens.run_manifest.v1` schema is attached to Overview, Predictor (only after explicit opt-in), Evidence, Label Audit, Hospital, Fairness, Live GDC, Research Lab and Methods snapshots. It records the app version, Git commit when injected by CI, exact lockfile-resolved browser dependency versions and build Node version, runtime/browser, source type, row/byte counts and SHA-256 when available, model identifier, model checksums only when the artefact is actually supplied, analysis configuration and explicit privacy attestations. Research Lab and Fairness also retain their richer analysis-specific manifests. SHA-256 is a reproducibility fingerprint, not anonymisation, authenticity proof or a substitute for data governance.
 
-**B. Reproducible audit manifest**
+**C. Site and subgroup calibration atlas — source-context schema implemented; detailed cross-page atlas remains partial.**
 
-Every downloadable audit should include:
-- app version and Git commit;
-- model identifier and model-file checksum;
-- input-schema mapping and horizon;
-- subgroup definitions and support thresholds;
-- bootstrap seed and replicate count;
-- event, censoring, cluster and known-status totals;
-- metric definitions and analysis timestamps;
-- a cryptographic fingerprint of the uploaded file where supported.
+Evidence and Fairness continue to calculate their own site and subgroup result objects. The cross-page portfolio now normalises their context through `gdclens.evaluation_summary.v1` and shows a Research-page evaluation atlas with model identity, target population, endpoint, horizon, validation design, censoring method and aggregate estimates. Overview, held-out Evidence, Label Audit, Hospital, external-model Fairness and live-GDC snapshots can each contribute a separate source-specific summary. The atlas deliberately keeps their estimates in separate rows and does not pool unlike populations, models or estimands.
 
-The manifest must never include raw patient rows, direct identifiers, or the uploaded file itself. A file hash is a provenance aid, not anonymisation.
+Remaining work: align the full site-level and subgroup-level calibration-bin/uncertainty result structures and their downloadable tables without collapsing the distinction between internal leave-one-site-out validation and user-supplied external predictions. SVG/chart attachments and user-uploaded subgroup tables remain excluded from the portfolio.
 
-Acceptance: the same inputs and configuration reproduce the same point estimates and deterministic simulation outputs; manifests differ when the model/configuration changes.
+**D. Scenario comparison — one-variable-at-a-time Predictor implemented.**
 
-**C. Site and subgroup calibration atlas**
+The Predictor now changes age, pT, pN, ER, PR or HER2 one at a time, calls the canonical model risk function, and shows the absolute three-year risk and change in percentage points. It is explicitly a mathematical model comparison, not a causal counterfactual.
 
-Extend the Evidence and Fairness pages with a shared comparison view:
-- observed-versus-predicted risk bins;
-- calibration-in-the-large, O/E and calibration slope;
-- site-level estimates alongside the pooled estimate and prediction interval;
-- intersectional subgroup calibration and event counts;
-- decision-curve net benefit by subgroup at predeclared thresholds;
-- exportable tables for every plotted point.
+Implemented: side-by-side temporary profile A/B comparison for the 3-, 5- and 10-year estimates and relative hazard, plus an explicit explanation-sheet CSV export from the same fitted model decomposition. The current page comparison stays in memory; exact profile inputs enter the cross-page report only as aggregate model-output/contribution values after the user explicitly clicks the save control.
 
-Acceptance: plots are generated from the same structured result object as the tables; uncertainty and bin counts are available for every displayed subgroup.
+**E. Research Lab and cross-page report studios — aggregate portfolio implemented.**
 
-**D. Explanation and scenario comparison**
+Research Lab exports a versioned JSON report, print-ready HTML (print/save as PDF through the browser), metrics CSV and data dictionary CSV. The report is built from the Research Lab analysis result object and excludes patient rows and direct identifiers.
 
-Build on the exact Cox decomposition:
-- show the fitted log-hazard contribution for each predictor;
-- compare the selected profile with the model reference profile;
-- allow one-variable-at-a-time scenario changes and show the model-output difference;
-- present a side-by-side profile comparison with a downloadable explanation sheet.
+Implemented: a cross-page aggregate portfolio report collects all nine routes. The Overview, Evidence and Label Audit attach the actual static cohort-level tables (six-site cohort characteristics, site/pooled Uno C and 36-month censoring-bias estimates). The browser-tab portfolio exports JSON, print-ready HTML and CSV and lists all contributing sections. Only explicitly tagged cohort aggregates with scalar cells are admitted by the table sanitizer. Patient-level rows, identifiers and uploaded files remain excluded; Predictor inputs are omitted, with aggregate output stored only after explicit opt-in. Not every original SVG/chart nor user-uploaded subgroup table is embedded. A server-side or generated binary PDF is not part of this static-browser implementation.
 
-Scenario changes are mathematical model comparisons, not causal counterfactuals. The interface must say this compactly and consistently.
+### P1 — Research-grade transportability and fairness
 
-Acceptance: the total contribution equals the model linear predictor; scenario predictions match the core model implementation; no generated explanation changes the underlying numeric result.
+**F. Calibration update laboratory — implemented on Fairness page, fixed-horizon scope.**
 
-**E. Report studio**
+The Fairness page already includes a separate calibration/evaluation split for fixed-horizon calibration updates. Its estimand and known-status limitation remain distinct from the IPCW survival audit.
 
-Create one-click HTML/PDF, CSV and JSON outputs:
-- executive summary and dataset profile;
-- model and version details;
-- site-held-out performance;
-- calibration and decision curves;
-- subgroup/intersection tables;
-- profile explanation;
-- validation design and methodology appendix.
+Remaining work: compare additional survival-appropriate updates under censoring-aware evaluation and cross-fitting, with external validation before implying operational benefit.
 
-Acceptance: the report is generated entirely from the same versioned result object displayed on screen; tables and report values are covered by parity tests.
+**G. Distribution-shift dashboard — implemented on Fairness page.**
 
-### P1 — Research-grade transportability innovation
+The existing dashboard reports numeric/categorical distribution differences, missing/unseen categories and training-reference support.
 
-**F. Calibration update laboratory**
+Remaining work: a shared cross-page shift summary and versioned monitoring over genuinely dated cohorts.
 
-Compare candidate updates on held-out local data:
-1. no update;
-2. baseline-hazard / calibration-in-the-large update;
-3. calibration slope plus intercept;
-4. horizon-specific recalibration where a defensible survival formulation exists.
+**H. Temporal validation — requires new data.**
 
-Use cross-fitting or nested validation so the patients used to estimate the update are not also used to claim its performance. Show calibration and decision utility before and after, with intervals and sample-size requirements.
+A temporal validation cannot be derived from commit dates or data-release dates. It requires predictor-availability timestamps, a frozen development model, a later cohort and leakage review.
 
-**G. Distribution-shift dashboard**
+**I. Deterministic transport stress laboratory — implemented in Research Lab and Python utilities.**
 
-Compare training and evaluation feature distributions using:
-- standardized mean differences for numeric variables;
-- category prevalence and unseen-level counts;
-- missingness shifts;
-- population stability index and Jensen–Shannon distance as descriptive diagnostics;
-- site, calendar-period and assay/source labels where available.
+Research Lab now runs seeded known-truth scenarios covering baseline, high/very-high censoring, baseline-hazard shift, case-mix shift, centre heterogeneity, informative censoring and missingness shift. Results label low-replication Monte Carlo summaries as coarse and state that simulation quantiles are not confidence intervals for a real population. Python utilities include corresponding transport-stress scenarios.
 
-Do not use one arbitrary PSI cutoff as a clinical decision rule. Define reference distributions on training data and report the metric values and thresholds used.
+Remaining work: parity tests over common scenario fixtures, richer scenario-level diagnostics and sensitivity/decision-utility comparisons; synthetic stress tests do not substitute for new-cohort validation.
 
-**H. Temporal validation**
+**J. Fairness validation expansion — implemented evaluation and planning tools; independent review remains.**
 
-When a genuinely dated, sufficiently complete cohort is available, train/freeze on earlier records and evaluate on later records. Report the index date, data-availability date, predictor availability and possible look-ahead leakage. Do not infer temporal validation from repository commit dates or from a data-release label alone.
+Research Lab and the Python audit report IPCW sensitivity, specificity, PPV, NPV and net benefit separately, with calibration intercept/slope diagnostics, support counts, centre- or row-resampling labels and intervals where estimable. Fairness now includes subgroup decision curves over a fixed threshold grid; within-variable contrasts against the largest observed category; centre-bootstrap percentile intervals; bootstrap tail probabilities and Holm adjustment by metric family; and CSV exports. Missing subgroup values are retained as an explicit `Missing / not reported` level.
 
-**I. Scenario-based stress laboratory**
+A precision-planning panel now calculates a conservative worst-case binomial denominator for a user-selected 95% interval half-width, then inflates it by an operator-supplied ICC/mean-cluster-size design effect and the observed known-status/event mix. It is a planning reference, not a power calculation or a promise about IPCW, calibration, discrimination or centre-bootstrap interval width. The disparity contrasts and resampling method still need independent review; intervals are nominal rather than simultaneous. There is no single universal fairness score.
 
-Add deterministic simulation scenarios for:
-- shorter follow-up and altered censoring distributions;
-- prevalence and baseline-hazard shift;
-- age and stage mix shift;
-- unseen receptor categories;
-- centre-level heterogeneity;
-- changes in predictor missingness.
+### P2 — Advanced methods requiring independent methodology review
 
-For each scenario, compare discrimination, calibration, censoring-aware Brier score and decision utility against known simulation truth. Make the data-generating process, random seed and number of replications visible.
+**K. Censoring-aware survival lower-bound calibration — focused empirical selector implemented; broader guarantee not claimed.**
 
-**J. Fairness analysis expansion**
+Research Lab implements a focused-calibration empirical selector for externally supplied candidate lower-bound columns using event-observation propensities and checks monotonicity of the candidate family. It requires those propensities and candidate bounds to be produced separately from the calibration outcomes.
 
-The current interface compares intersections. The next research layer should add:
-- subgroup calibration slopes where event counts support estimation;
-- threshold-based sensitivity, specificity, PPV and NPV with intervals;
-- net-benefit curves by subgroup;
-- prespecified absolute disparity summaries;
-- multiplicity-aware interpretation or clearly labelled exploratory comparisons;
-- sample-size planning for target confidence-interval widths.
+The weighted empirical miscoverage reported by this implementation is not itself a finite-sample confidence certificate. The paper's full theoretical procedure and assumptions must be independently reviewed and separately validated before any stronger guarantee is claimed. This is not subgroup-conditional coverage or a general-purpose survival interval generator.
 
-Do not collapse these into one universal fairness score. Different metrics encode different trade-offs and may conflict.
+**L. Competing-risk analysis — Aalen–Johansen cumulative incidence implemented.**
 
-### P2 — Advanced methods, only after validation
+Research Lab calculates cumulative incidence by observed cause while retaining competing causes in the risk process. This is not a Fine–Gray regression model. Cancer-specific claims still require consistently coded cause-of-death and competing-event data.
 
-**K. Censoring-aware conformal survival inference**
+Implemented: the browser Research Lab now fits cause-specific Cox proportional-hazards models with Breslow ties, Newton optimisation, coefficient standard errors and hazard-ratio intervals; the Python and browser implementations are tested against one shared deterministic fixture. Other-cause events are censored at their occurrence for each cause-specific hazard. It remains distinct from Aalen–Johansen cumulative incidence and is not a Fine–Gray subdistribution-hazard model. Independent review of implementation assumptions and diagnostics remains appropriate before research claims beyond the tested fixture.
 
-The implemented split-conformal method is fixed-horizon classification among known-status observations. A survival-time conformal method that handles censoring requires a separate derivation, stated assumptions and dedicated simulations. Investigate censoring-weighted or conditional approaches only after establishing finite-sample or asymptotic validity for the selected setting. Never relabel the existing option as a general survival interval.
+**M. Prospective multi-centre validation — not a software roadmap item.**
 
-**L. Competing-risk endpoints**
-
-Add breast-cancer-specific mortality only if cause-of-death data and competing events are available and consistently defined. Then compare cause-specific hazards and cumulative-incidence estimands. Overall survival must remain clearly distinguished from cancer-specific mortality.
-
-**M. Model-family benchmarks**
-
-Consider penalised Cox, random survival forest, gradient-boosted survival and neural survival models only when the sample size and event count justify them. Use identical inputs, identical site/temporal folds, frozen hyperparameter selection and paired comparisons. A larger model is not automatically an innovation.
-
-**N. Post-deployment monitoring prototype**
-
-For a local centre, add a browser-based monitoring workbook that accepts periodic aggregate or de-identified extracts and tracks:
-- cohort mix and missingness;
-- event and follow-up accumulation;
-- calibration and discrimination over time;
-- subgroup performance;
-- prespecified review triggers and change log.
-
-No patient-level monitoring data should be sent to a GDC Lens server. Recalibration or model changes require a versioned review and a fresh evaluation.
-
-### P3 — Presentation and adoption
-
-- **Interactive model card:** intended use, population, features, outcomes, data sources, performance, subgroup evidence, known limitations, version and update history.
-- **Offline-ready application:** cache the static app and documentation for demonstrations where connectivity is unreliable; show the age of any cached GDC snapshot.
-- **Reviewer workspace:** guided 5-minute demo mode, expandable technical mode, evidence downloads and clear citations.
-- **Accessibility:** keyboard-first workflow, screen-reader labels for charts, high-contrast evidence tiers and responsive layouts.
-- **Public reproducibility pack:** release-tagged source, model card, machine-readable results, checksums, setup script and a clean CI run.
+This requires a separately governed protocol, ethics/privacy review, a dated multi-centre cohort, external clinical/statistical reviewers and any applicable regulatory assessment. A code release or synthetic experiment cannot complete this requirement.
 
 ## 4. Technical architecture
 

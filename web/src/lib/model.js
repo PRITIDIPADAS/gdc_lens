@@ -81,3 +81,46 @@ export function profileContributions(model, profile) {
     reference: { ...reference },
   };
 }
+
+
+export function oneVariableComparisons(model, profile, horizon = 36, kappa = 1) {
+  if (!Number.isFinite(horizon) || horizon <= 0) throw new Error('horizon must be positive.');
+  if (!Number.isFinite(kappa) || kappa <= 0) throw new Error('kappa must be positive.');
+  const baseRisk = model.risk(profile, horizon, kappa);
+  const ageDelta = profile.age + 10 <= AGE_MAX ? 10 : -10;
+  const nextT = profile.T >= 3 ? 2 : profile.T + 1;
+  const nextN = profile.N >= 3 ? 2 : profile.N + 1;
+  const switchReceptor = value => value === 'neg' ? 'pos' : 'neg';
+  const choices = [
+    { feature: 'Age', key: 'age', value: profile.age + ageDelta,
+      current: profile.age + ' years', alternative: (profile.age + ageDelta) + ' years',
+      label: Math.abs(ageDelta) + ' years ' + (ageDelta > 0 ? 'older' : 'younger') },
+    { feature: 'Tumour size (pT)', key: 'T', value: nextT,
+      current: 'pT' + profile.T, alternative: nextT === 3 ? 'pT3 / pT4' : 'pT' + nextT,
+      label: 'One category ' + (nextT > profile.T ? 'higher' : 'lower') },
+    { feature: 'Lymph nodes (pN)', key: 'N', value: nextN,
+      current: 'pN' + profile.N, alternative: 'pN' + nextN,
+      label: 'One category ' + (nextN > profile.N ? 'higher' : 'lower') },
+    ...['ER','PR','HER2'].map(key => {
+      const value = switchReceptor(profile[key]);
+      const receptorName = key === 'ER' ? 'Oestrogen receptor' : key === 'PR' ? 'Progesterone receptor' : 'HER2';
+      const title = value === 'pos' ? 'Positive' : 'Negative';
+      const oldTitle = profile[key] === 'pos' ? 'Positive' : profile[key] === 'neg' ? 'Negative' : 'Unknown';
+      return { feature: receptorName, key, value, current: oldTitle, alternative: title,
+        label: 'Change to ' + title.toLowerCase() };
+    }),
+  ];
+  return choices.map(choice => {
+    const candidate = { ...profile, [choice.key]: choice.value };
+    const risk = model.risk(candidate, horizon, kappa);
+    const changedKeys = Object.keys(profile).filter(key => candidate[key] !== profile[key]);
+    if (changedKeys.length !== 1 || changedKeys[0] !== choice.key) {
+      throw new Error('A scenario must change exactly one model input.');
+    }
+    return {
+      ...choice, profile: candidate, horizon_months: horizon,
+      baseline_risk: baseRisk, risk, difference: risk - baseRisk,
+      difference_percentage_points: (risk - baseRisk) * 100,
+    };
+  });
+}

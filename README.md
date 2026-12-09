@@ -10,12 +10,14 @@ GDC Lens answers with open data: TCGA-BRCA from the NCI Genomic Data Commons and
 
 | Page | What it does |
 | :--- | :--- |
-| Predict | Risk of death by 3, 5 and 10 years from age, pT, pN, ER, PR and HER2, with the exact model contribution of each feature, a bootstrap-refit range and five profile evidence indicators. |
+| Overview | Judge-facing entry point with the complete eight-tool directory immediately below the study facts, followed by held-out evidence, site calibration spread, the censoring example and research boundaries. |
+| Predict | Risk of death by 3, 5 and 10 years from age, pT, pN, ER, PR and HER2, with the exact model contribution of each feature, a bootstrap-refit range, five profile evidence indicators, one-variable scenarios, a temporary side-by-side profile A/B comparison and an explicit explanation-sheet CSV export. |
 | Evidence | Held-out performance at each of the six sites, pooled with a prediction interval, with calibration and decision curves. |
 | Label audit | What treating censored patients as survivors, or dropping them, does to mortality estimates. Includes a simulation that runs in the tab. |
 | Hospital | Load a CSV of a centre's own patients and get the same checks, a local correction, and a report. The file never leaves the browser. An example file is built in. |
-| Fairness | Evaluate an external model's supplied survival-risk predictions across any number of chosen subgroup dimensions, including individual groups, every pairwise intersection and the full selected intersection. Explore a configurable calibration atlas, centre-level uncertainty, split-conformal sets, a calibration-update experiment with separate fitting/evaluation splits, mixed-kernel density and feature-level distribution shift. Each run includes local SHA-256 provenance and an exportable configuration manifest. |
+| Fairness | Evaluate external survival-risk predictions across subgroup dimensions and intersections. Explore calibration, centre-level uncertainty, split-conformal sets, calibration updates, training-density support and distribution shift. Includes subgroup decision curves, within-variable disparity contrasts, centre-bootstrap intervals, Holm-adjusted p-values, an approximate binomial precision planner and a standard run manifest. Missing subgroup data are retained as an explicit category. |
 | Live GDC | Re-runs the headline checks on the current GDC records with a model that never saw TCGA. |
+| Research | Shared CSV preflight, Aalen–Johansen cumulative incidence, focused right-censoring lower-bound calibration, cause-specific Cox models, IPCW subgroup threshold metrics, deterministic transport stress tests and JSON/HTML/CSV reports. The cross-page portfolio combines aggregate results and standard run manifests from all routes. |
 | Methods | The model, the measures, the audit of all 24,624 input profiles (re-derivable in the tab), limits, and published support for the methods. |
 
 ## What it found
@@ -94,6 +96,12 @@ GDC Lens can be installed where the browser supports app installation. After the
 
 ## Research scope and intended use
 
+The opening Overview and Research Lab routes provide a judge-facing summary and a reproducible workflow. Shared patient-level CSV preflight is used on the Research Lab, Hospital and Fairness pages; page-specific analysis checks remain in place after the common intake. Preflight checks mapping, time units, event coding, risk and observation-propensity bounds, duplicate rows, horizon status and likely aggregate-summary inputs. The Research Lab exports versioned JSON, print-ready HTML, metrics CSV and a data dictionary.
+
+The Research page also provides a cross-page portfolio report. It collects aggregate snapshots from all nine routes in the current browser tab session and exports JSON, print-ready HTML or CSV, including common run manifests with the exact front-end dependency versions resolved from `package-lock.json`. The report includes the six held-out cohort summary, held-out site and pooled-model discrimination tables, and the 36-month censoring-bias table as public cohort aggregates. A source-separated evaluation atlas gives each captured result a common model, population, endpoint, horizon, validation-design and censoring-method context; it explicitly does not pool estimates across different models, cohorts or estimands. The sanitizer accepts only explicitly marked cohort-aggregate tables with scalar cells; patient-level rows, direct identifiers and uploaded source files are excluded. Predictor output is included only after explicit opt-in and stores aggregate model outputs/contributions, not exact profile inputs. The export still does not embed every chart or every user-uploaded subgroup detail.
+
+The survival lower-bound calibration is an empirical focused-calibration selector for externally supplied candidate bounds, not a universal finite-sample certificate. Its stress scenarios are synthetic and are not validation evidence. Prospective and temporal validation, independent clinical/statistical review and any governance or regulatory processes still require external data and qualified reviewers.
+
 GDC Lens is a research workspace for model exploration, reproducibility and external evaluation. The underlying cohorts are retrospective, treatment is not modelled, the deployed Cox model uses six predictors, TCGA follow-up is relatively short, and the primary endpoint is death from any cause. These design facts matter when interpreting the results; they are not hidden behind the interface. The external audit evaluates supplied predictions without retraining. Its split-conformal option is a binary fixed-horizon marginal method over known-status rows, not a censoring-adjusted event-time interval. The calibration-update laboratory is also a fixed-horizon known-status sensitivity analysis and is not an IPCW estimate. Centre-level confidence intervals are calculated only when the configured number of independent centres is represented. See [docs/ADVANCED_AUDIT.md](docs/ADVANCED_AUDIT.md) and [docs/CALIBRATION_UPDATE_LAB.md](docs/CALIBRATION_UPDATE_LAB.md).
 
 ## Feedback
@@ -103,3 +111,6 @@ Use the [clinical or statistical review form](https://github.com/PRITIDIPADAS/gd
 ## Cite and licence
 
 See [CITATION.cff](CITATION.cff). Code is MIT licensed ([LICENSE](LICENSE)). The site bundles the Fraunces, Inter and JetBrains Mono typefaces through Fontsource under the SIL Open Font License 1.1. Source data keep the terms of their providers (see [docs/DATA.md](docs/DATA.md)).
+
+
+The interface uses a restrained paper, field-green and rust visual system with a separate masthead and nine-route navigation row. The Overview shows its complete tool directory before the study narrative. Evidence, Label Audit, Methods and other long routes get an in-page contents index; Predictor has eight direct result jumps; the Research Lab has direct links to its analyses and exports. The header, predictor composer and table headings stay in normal document flow. Only chart hover tooltips use a temporary viewport layer.

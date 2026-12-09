@@ -149,6 +149,90 @@ function clusterCI(rows, cfg, tau, reps = 120, minClusters = 8, seed = 20261209)
   };
 }
 
+function subgroupDecisionCurve(rows, cfg) {
+  const time = rows.map(row => number(row, cfg.timeCol));
+  const event = rows.map(row => number(row, cfg.eventCol));
+  const risk = rows.map(row => number(row, cfg.riskCol));
+  const thresholds = [0.05, 0.10, 0.15, 0.20, 0.25, 0.30];
+  return thresholds.map(threshold => {
+    const result = survivalNetBenefit(time, event, risk, cfg.horizon, threshold);
+    return {
+      threshold,
+      net_benefit_model: result.model,
+      net_benefit_treat_all: result.all,
+      net_benefit_treat_none: 0,
+    };
+  });
+}
+
+const CONTRAST_METRICS = ['brier', 'observed_expected_ratio', 'calibration_gap', 'net_benefit'];
+
+function bootstrapSubgroupContrast(allRows, cfg, column, targetValue, referenceValue, targetTau, referenceTau, reps, minClusters, seed, observed) {
+  const ids = [...new Set(allRows.map(row => String(row[cfg.clusterCol])))];
+  if (ids.length < minClusters) return { status:'TOO_FEW_CENTRES_FOR_INTERVAL', n_clusters:ids.length, intervals_95:{}, p_values:{} };
+  if (!Number.isInteger(reps) || reps < 50) return { status:'BOOTSTRAP_REPLICATE_BUDGET_TOO_SMALL', n_clusters:ids.length, intervals_95:{}, p_values:{} };
+  let state = seed >>> 0;
+  const random = () => { state = (Math.imul(state,1664525)+1013904223)>>>0; return state/4294967296; };
+  const byCentre = new Map(ids.map(id => [id, allRows.filter(row => String(row[cfg.clusterCol]) === id)]));
+  const draws = Object.fromEntries(CONTRAST_METRICS.map(metric => [metric, []]));
+  for (let b = 0; b < reps; b++) {
+    const sample = [];
+    for (let i = 0; i < ids.length; i++) sample.push(...byCentre.get(ids[Math.floor(random()*ids.length)]));
+    const targetRows = sample.filter(row => String(row[column]) === targetValue);
+    const referenceRows = sample.filter(row => String(row[column]) === referenceValue);
+    if (targetRows.length < 2 || referenceRows.length < 2) continue;
+    try {
+      const target = metricValues(targetRows, cfg, targetTau);
+      const reference = metricValues(referenceRows, cfg, referenceTau);
+      for (const metric of CONTRAST_METRICS) {
+        const difference = target[metric] - reference[metric];
+        if (Number.isFinite(difference)) draws[metric].push(difference);
+      }
+    } catch {}
+  }
+  const intervals = {}, pValues = {};
+  for (const metric of CONTRAST_METRICS) {
+    const values = draws[metric];
+    if (values.length < Math.max(50,Math.floor(.8*reps))) {
+      intervals[metric] = null;
+      pValues[metric] = null;
+      continue;
+    }
+    const sorted = values.slice().sort((a,b)=>a-b);
+    intervals[metric] = {
+      lower: sorted[Math.floor((sorted.length-1)*.025)],
+      upper: sorted[Math.floor((sorted.length-1)*.975)],
+      valid_replicates: values.length,
+      interval_type: 'nominal percentile 95% bootstrap interval',
+    };
+    const estimate = observed[metric];
+    if (!Number.isFinite(estimate)) { intervals[metric] = null; pValues[metric] = null; continue; }
+    const exceed = values.filter(value => Math.abs(value-estimate) >= Math.abs(estimate)).length;
+    pValues[metric] = (exceed+1)/(values.length+1);
+  }
+  return {
+    status: Object.values(intervals).some(Boolean) ? 'COMPLETED' : 'BOOTSTRAP_UNSTABLE',
+    n_clusters: ids.length,
+    valid_replicates: Math.min(...Object.values(draws).map(values=>values.length)),
+    intervals_95: intervals,
+    bootstrap_p_values: pValues,
+  };
+}
+
+function applyHolmAdjustment(contrasts) {
+  for (const metric of CONTRAST_METRICS) {
+    const family = contrasts.map((item,index)=>({item,index,p:item.bootstrap_p_values?.[metric]}))
+      .filter(entry=>Number.isFinite(entry.p)).sort((a,b)=>a.p-b.p);
+    let running = 0;
+    family.forEach((entry,rank)=>{
+      const adjusted = Math.min(1,(family.length-rank)*entry.p);
+      running = Math.max(running,adjusted);
+      entry.item.holm_adjusted_p_values ??= {};
+      entry.item.holm_adjusted_p_values[metric] = running;
+    });
+  }
+}
+
 function subgroupSpecs(columns) {
   const specs = columns.map(c => [c]);
   for (let i = 0; i < columns.length; i++) {
@@ -245,6 +329,7 @@ export function auditSurvivalSubgroups(rows, cfg) {
         status: 'METRICS_AVAILABLE',
         tau_months: tau,
         metrics,
+        decision_curve: subgroupDecisionCurve(groupRows, cfg),
         calibration_bins: groupRows.length >= 2 ? calibrationBins(groupRows, cfg, Math.min(cfg.calibrationBins || 5, groupRows.length)) : [],
         cluster_bootstrap: clusterBootstrap,
       });
@@ -265,6 +350,47 @@ export function auditSurvivalSubgroups(rows, cfg) {
         };
   }
 
+  // Compare category levels only within the same selected variable. The most prevalent
+  // level is the deterministic reference; intersections remain descriptive to avoid
+  // comparing unlike group definitions. Holm adjustment controls the family-wise error
+  // rate across all available contrasts for each reported metric.
+  const withinAttributeContrasts = [];
+  if ((cfg.bootstrapReplicates || 120) >= 50) {
+    for (let c = 0; c < groupCols.length; c++) {
+      const column = groupCols[c];
+      const levels = records.filter(record => record.status === 'METRICS_AVAILABLE' && record.columns.length === 1 && record.columns[0] === column)
+        .sort((a,b)=>b.n-a.n || a.values[0].localeCompare(b.values[0]));
+      if (levels.length < 2) continue;
+      const reference = levels[0];
+      const referenceRows = rows.filter(row => String(row[column]) === reference.values[0]);
+      for (const target of levels.slice(1)) {
+        const targetRows = rows.filter(row => String(row[column]) === target.values[0]);
+        const observed = Object.fromEntries(CONTRAST_METRICS.map(metric => [metric,target.metrics[metric]-reference.metrics[metric]]));
+        const inference = bootstrapSubgroupContrast(
+          rows,cfg,column,target.values[0],reference.values[0],
+          target.tau_months,reference.tau_months,
+          cfg.bootstrapReplicates || 120,cfg.minClusters || 8,
+          (cfg.seed || 20261209) + 7919 + withinAttributeContrasts.length * 101,
+          observed,
+        );
+        withinAttributeContrasts.push({
+          variable:column,
+          comparison:target.values[0]+' vs '+reference.values[0],
+          target_group:target.group,
+          reference_group:reference.group,
+          target_n:target.n,
+          reference_n:reference.n,
+          reference_rule:'largest observed category within this variable',
+          differences:observed,
+          inference,
+          bootstrap_p_values:inference.bootstrap_p_values || {},
+          intervals_95:inference.intervals_95 || {},
+        });
+      }
+    }
+  }
+  applyHolmAdjustment(withinAttributeContrasts);
+
   return {
     audit_type: 'ipcw_survival_subgroup_fairness',
     horizon_months: cfg.horizon,
@@ -276,13 +402,113 @@ export function auditSurvivalSubgroups(rows, cfg) {
     summary,
     groups: records,
     descriptive_disparities: disparities,
+    within_attribute_contrasts: withinAttributeContrasts,
+    decision_curve_method: 'Kaplan-Meier fixed-horizon net benefit; assumes independent censoring within the evaluated subgroup.',
     methodology: {
       censoring: 'Censored before the horizon is not a non-event; IPCW requires independent censoring within subgroup.',
       cluster_uncertainty: 'Whole-centre bootstrap; confidence intervals are calculated only when the minimum independent-centre count is met.',
       held_out_validation: 'The held-out-centre declaration is supplied by the operator and is not independently verified.',
       interpretation: 'Subgroup metrics are descriptive evaluation evidence, not a certification or clinical decision.',
+      disparity_reference: 'Within each selected single variable, the largest observed category is used as the deterministic reference. Intersections are not mixed into these category contrasts.',
+      multiplicity: 'Holm family-wise adjustment is applied separately to each metric across available within-variable contrasts. Bootstrap percentile intervals remain nominal 95% intervals and are not simultaneous intervals.',
+      decision_curves: 'Group-level Kaplan-Meier fixed-horizon net benefit is evaluated over a pre-specified threshold grid; interpretation requires the stated independent-censoring assumption.',
     },
   };
+}
+
+export function approximateSubgroupPrecisionPlan(report, {
+  targetHalfWidth = .05,
+  intraclusterCorrelation = .01,
+  meanClusterSize = 50,
+  minimumCentres = 8,
+  confidenceLevel = .95,
+} = {}) {
+  if (!(Number.isFinite(targetHalfWidth) && targetHalfWidth > 0 && targetHalfWidth < .5)) {
+    throw new Error('Target confidence-interval half-width must be between 0 and 0.5.');
+  }
+  if (!(Number.isFinite(intraclusterCorrelation) && intraclusterCorrelation >= 0 && intraclusterCorrelation < 1)) {
+    throw new Error('Intracluster correlation must be in [0,1).');
+  }
+  if (!(Number.isFinite(meanClusterSize) && meanClusterSize >= 1)) {
+    throw new Error('Mean cluster size must be at least one.');
+  }
+  if (!Number.isInteger(minimumCentres) || minimumCentres < 2) {
+    throw new Error('Minimum independent centres must be a whole number of at least two.');
+  }
+  if (!(confidenceLevel > 0 && confidenceLevel < 1)) throw new Error('Confidence level must be between 0 and 1.');
+  const alpha = 1-confidenceLevel;
+  const z = confidenceLevel === .95 ? 1.959963984540054 : normalQuantile(1-alpha/2);
+  // Worst-case Bernoulli variance p(1-p)=0.25 gives a conservative SRS denominator.
+  const simpleRandomPerClass = Math.ceil((z*z*.25)/(targetHalfWidth*targetHalfWidth));
+  const designEffect = 1+(meanClusterSize-1)*intraclusterCorrelation;
+  const requiredEvents = Math.ceil(simpleRandomPerClass*designEffect);
+  const requiredNonevents = requiredEvents;
+  const groups = (report?.groups || []).map(group => {
+    const known = Number(group.known_horizon)||0;
+    const events = Number(group.events)||0;
+    const nonevents = Number(group.nonevents)||0;
+    const knownFraction = group.n>0 ? known/group.n : 0;
+    const eventFraction = known>0 ? events/known : 0;
+    const noneventFraction = known>0 ? nonevents/known : 0;
+    if (!(events>0 && nonevents>0 && known>0 && knownFraction>0)) {
+      return {
+        group:group.group,status:'NOT_ESTIMABLE_NO_KNOWN_EVENTS_OR_NON_EVENTS',
+        current_patients:group.n,current_known_status:known,events,nonevents,
+        required_events:requiredEvents,required_nonevents:requiredNonevents,
+        projected_total_patients:null,additional_patients:null,projected_centres:null,
+      };
+    }
+    const projectedKnown = Math.ceil(Math.max(requiredEvents/eventFraction,requiredNonevents/noneventFraction));
+    const projectedTotal = Math.ceil(Math.max(projectedKnown/knownFraction,minimumCentres*meanClusterSize));
+    const projectedCentres = Math.max(minimumCentres,Math.ceil(projectedTotal/meanClusterSize));
+    return {
+      group:group.group,
+      status:'APPROXIMATE_BINOMIAL_PRECISION_REFERENCE',
+      current_patients:group.n,current_known_status:known,events,nonevents,
+      required_events:requiredEvents,required_nonevents:requiredNonevents,
+      projected_known_status:projectedKnown,
+      projected_total_patients:projectedTotal,
+      additional_patients:Math.max(0,projectedTotal-group.n),
+      current_centres:group.clusters,
+      projected_centres:projectedCentres,
+      additional_centres:Math.max(0,projectedCentres-(group.clusters||0)),
+      known_status_fraction:knownFraction,
+      observed_event_fraction_among_known:eventFraction,
+    };
+  });
+  return {
+    method:'conservative worst-case binomial margin-of-error planning with design-effect inflation',
+    confidence_level:confidenceLevel,
+    target_half_width:targetHalfWidth,
+    simple_random_per_class:simpleRandomPerClass,
+    required_events:requiredEvents,
+    required_nonevents:requiredNonevents,
+    intracluster_correlation:intraclusterCorrelation,
+    assumed_mean_cluster_size:meanClusterSize,
+    minimum_independent_centres:minimumCentres,
+    design_effect:designEffect,
+    groups,
+    interpretation:[
+      'Uses the worst-case Bernoulli variance p(1-p)=0.25 for sensitivity/specificity-style proportions.',
+      'Applies a design effect 1 + (mean cluster size - 1) × ICC; both ICC and mean cluster size are operator-supplied assumptions.',
+      'Projects total patients using each group’s observed known-status fraction and event/non-event mix.',
+      'This is an approximate planning reference for unweighted binary proportions. It is not a power calculation, does not guarantee IPCW interval width, and does not replace centre-bootstrap uncertainty or external validation.',
+      'Future event prevalence, censoring, centre heterogeneity, group allocation and data quality may differ from this cohort.',
+    ],
+  };
+}
+
+function normalQuantile(p) {
+  // Acklam inverse-normal approximation; sufficient for planning margins, not inferential p-values.
+  const a=[-39.69683028665376,220.9460984245205,-275.9285104469687,138.3577518672690,-30.66479806614716,2.506628277459239];
+  const b=[-54.47609879822406,161.5858368580409,-155.6989798598866,66.80131188771972,-13.28068155288572];
+  const c=[-0.007784894002430293,-0.3223964580411365,-2.400758277161838,-2.549732539343734,4.374664141464968,2.938163982698783];
+  const d=[0.007784695709041462,0.3224671290700398,2.445134137142996,3.754408661907416];
+  const plow=.02425, phigh=1-plow;
+  if(p<plow){const q=Math.sqrt(-2*Math.log(p));return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1);}
+  if(p>phigh){const q=Math.sqrt(-2*Math.log(1-p));return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1);}
+  const q=p-.5,r=q*q;
+  return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);
 }
 
 export function splitConformal(rows, cfg, alpha = .10, minN = 50, minClass = 10) {

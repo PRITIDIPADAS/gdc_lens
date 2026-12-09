@@ -45,6 +45,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+        env:
+          VITE_GIT_COMMIT: ${{ github.sha }}
       - name: Browser tests
         run: |
           npm install --no-save playwright axe-core

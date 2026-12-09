@@ -1,14 +1,16 @@
 import { h, clear, fmt, download } from '../lib/dom.js';
 import { loadResults, loadModel, loadGrid, demoUrl } from '../lib/data.js';
 import { figure, forest, xy, SERIES } from '../lib/charts.js';
-import { table, section, note } from '../lib/ui.js';
+import { table, section, note, preflightPanel } from '../lib/ui.js';
 import { gridIndex } from '../lib/model.js';
 import { unoCFast } from '../lib/stats.js';
-import { parseCsv, readPatients, analyse, ruleCheck, ruleStatus, bootstrapUno, deathsNeeded, kappaHalfWidth, verdictCounts, FIELD_LABEL } from '../lib/hospital.js';
+import { parseCsv, mapColumns, readPatients, analyse, ruleCheck, ruleStatus, bootstrapUno, deathsNeeded, kappaHalfWidth, verdictCounts, FIELD_LABEL } from '../lib/hospital.js';
+import { sharedCsvPreflight } from '../lib/intake.js';
+import { recordPortfolioResult, removePortfolioResult } from '../lib/portfolio.js';
+import { createRunManifest, sha256Text } from '../lib/manifest.js';
 
 const SITE_NAME = { TCGA: 'TCGA-BRCA (GDC)', M1: 'METABRIC cohort 1', M2: 'METABRIC cohort 2', M3: 'METABRIC cohort 3', M4: 'METABRIC cohort 4', M5: 'METABRIC cohort 5' };
 const TEMPLATE = 'age,T,N,ER,PR,HER2,time_months,event\n58,1,0,pos,pos,neg,61.2,0\n47,2,1,neg,neg,pos,34.0,1\n71,2,0,pos,unk,unk,18.5,0\n';
-const MAX_BYTES = 40e6;
 const MIX = [['age_median', 'Median age (years)', v => fmt.num(v, 0)], ['er_pos', 'ER positive', v => fmt.pct(v, 0)], ['her2_pos', 'HER2 positive', v => fmt.pct(v, 0)], ['t1', 'pT1', v => fmt.pct(v, 0)], ['n0', 'pN0', v => fmt.pct(v, 0)]];
 const VERDICT_NOTE = { SHOW: 'Five indicators are within their reference ranges', 'SHOW WITH CAUTION': 'Indicators are near one or more reference boundaries', ABSTAIN: 'One or more indicators are outside their reference ranges' };
 const VERDICT_LABEL = { SHOW: 'Within range', 'SHOW WITH CAUTION': 'Near boundary', ABSTAIN: 'Outside range' };
@@ -159,7 +161,7 @@ function ruleTable(rr) {
 }
 
 // ---------- downloads ----------
-function reportText(name, rep, A, res, model, vc, rr, mixRows) {
+function reportText(name, rep, A, res, model, vc, rr, mixRows, runManifest = null) {
   const L = [];
   const k = A.kappa, c = A.cal[36];
   L.push('# GDC Lens: local check of a breast-cancer survival model', '', 'Research use only. Not a medical device. Not for decisions about individual patients.', '');
@@ -185,6 +187,16 @@ function reportText(name, rep, A, res, model, vc, rr, mixRows) {
     L.push('');
   }
   if (vc) L.push('## Evidence behind the profiles', ...vc.map(v => `- ${v.label}: ${fmt.int(v.n)} patients (${fmt.pct(v.share, 0)})`), '');
+  if (runManifest) {
+    L.push('', '## Reproducibility manifest',
+      '- Schema: ' + runManifest.schema,
+      '- Input SHA-256: ' + (runManifest.source.sha256 || 'Unavailable in this browser'),
+      '- Input bytes: ' + (runManifest.source.byte_length ?? 'n/a'),
+      '- Application version: ' + runManifest.software.app_version,
+      '- Git commit: ' + (runManifest.software.git_commit || 'Unavailable in this build'),
+      '- Model identifier: ' + (runManifest.model.identifier || 'GDC Lens bundled model'),
+      '', '```json', JSON.stringify(runManifest, null, 2), '```');
+  }
   L.push('Computed in the browser; no patient data left the computer. Methods: see the Methods page and docs/METHODS.md in the repository.');
   return L.join('\n');
 }
@@ -223,21 +235,57 @@ export async function render(root) {
   drop.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) readFile(f); });
 
   async function readFile(file) {
-    if (file.size > MAX_BYTES) { clear(status); status.append(note('This file is larger than the 40 MB browser limit. Remove unused columns or split the file before loading it.')); return; }
-    run(await file.text(), file.name);
+    // No arbitrary application-level upload ceiling; the browser/device memory budget still applies.
+    try {
+      const bytes = await file.arrayBuffer();
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      await run(text, file.name, bytes);
+    } catch (error) { clear(status); status.append(note('The selected file could not be read as UTF-8: ' + String(error.message || error), 'warn')); }
   }
   async function useDemo() {
-    try { const r = await fetch(demoUrl()); if (!r.ok) throw new Error(String(r.status)); run(await r.text(), 'demo_hospital.csv (synthetic)'); } catch (e) { clear(status); status.append(note(`Could not load the example file (${e.message}).`)); }
+    try {
+      const r = await fetch(demoUrl()); if (!r.ok) throw new Error(String(r.status));
+      const bytes = await r.arrayBuffer();
+      await run(new TextDecoder('utf-8', { fatal: true }).decode(bytes), 'demo_hospital.csv (synthetic)', bytes);
+    } catch (e) { clear(status); status.append(note(`Could not load the example file (${e.message}).`)); }
   }
-  const remove = () => { token++; clear(status); clear(out); };
+  const remove = () => { token++; clear(status); clear(out); removePortfolioResult('hospital'); };
 
-  async function run(text, name) {
+  async function run(text, name, sourceBytes = null) {
     const me = ++token;
-    clear(status); clear(out);
-    const { patients, report } = readPatients(parseCsv(text));
+    clear(status); clear(out); removePortfolioResult('hospital');
+    let parsed, intake;
+    try {
+      parsed = parseCsv(text);
+      const map = mapColumns(parsed.header);
+      const timeIndex = map.time ?? map.timeDays ?? map.timeYears;
+      const timeColumn = Number.isInteger(timeIndex) ? parsed.header[timeIndex] : null;
+      const eventColumn = Number.isInteger(map.event) ? parsed.header[map.event] : null;
+      const intakeRows = parsed.rows.map(values => Object.fromEntries(parsed.header.map((key, index) => [key, values[index] ?? ''])));
+      intake = sharedCsvPreflight(intakeRows, {
+        profile: 'hospital', timeCol: timeColumn, eventCol: eventColumn,
+        timeUnit: map.timeDays != null ? 'days' : map.timeYears != null ? 'years' : 'months', horizon: 36,
+      });
+    } catch (error) {
+      status.append(note('The selected file could not be parsed: ' + String(error.message || error), 'warn'));
+      return;
+    }
+    const { patients, report } = readPatients(parsed);
+    const runManifest = createRunManifest({
+      route: 'hospital', engine: 'browser-local Hospital transport check',
+      sourceKind: name.includes('(synthetic)') ? 'built-in synthetic patient-level CSV' : 'user-uploaded patient-level CSV',
+      sourceBytes: sourceBytes?.byteLength ?? new TextEncoder().encode(text).byteLength, sourceRows: report.read, sourceSha256: await sha256Text(sourceBytes || text),
+      modelIdentifier: 'GDC Lens clinical Cox model ' + String(model.version || 'bundled'),
+      configuration: {
+        time_horizon_months: 36, resampling_replicates: 200,
+        input_mapping: Object.fromEntries((report.mapping || []).map(item => [item.field, item.column])),
+        analysis: 'site-level transport, Uno concordance, Kaplan-Meier calibration, cross-fitted local factor',
+      },
+    });
+    status.append(preflightPanel(intake, 'hospital-shared-preflight'));
     status.append(readingReport(name, report));
-    if (report.error) return;
-    if (patients.length < 30) { status.append(note(`This file contains ${patients.length} usable patients; the local analysis minimum is 30, so no report was generated.`)); return; }
+    if (report.error || intake.status === 'BLOCKED') return;
+    if (patients.length < 30) status.append(note(`Only ${patients.length} usable patients are present. The page still shows available descriptive information; estimates and resampling may be unstable or non-estimable.`, 'warn'));
     const grid = await loadGrid().catch(() => null);
     if (me !== token) return;
     const A = analyse(model, patients);
@@ -250,7 +298,7 @@ export async function render(root) {
     const dlReport = h('button', { class: 'btn primary', type: 'button', text: 'Download the report', disabled: true });
     const dlCsv = h('button', { class: 'btn', type: 'button', text: 'Download predictions (CSV)', disabled: true });
     const mixRows = MIX.map(([k, label, f]) => { const vals = res.cohorts.map(c => c[k]), lo = Math.min(...vals), hi = Math.max(...vals), v = A.mix[k]; return [label, f(v), `${f(lo)} to ${f(hi)}`, v < lo ? 'below range' : v > hi ? 'above range' : 'within range']; });
-    dlReport.addEventListener('click', () => download('gdc_lens_local_check.md', reportText(name, report, A, res, model, vc, rr, mixRows), 'text/plain;charset=utf-8'));
+    dlReport.addEventListener('click', () => download('gdc_lens_local_check.md', reportText(name, report, A, res, model, vc, rr, mixRows, runManifest), 'text/plain;charset=utf-8'));
     dlCsv.addEventListener('click', () => download('gdc_lens_predictions.csv', predictionsCsv(patients, A, grid, rr), 'text/csv;charset=utf-8'));
 
     out.append(
@@ -273,6 +321,15 @@ export async function render(root) {
       clear(rankHost);
       rankHost.append(rankingFigure(res, A));
       dlReport.disabled = false; dlCsv.disabled = false;
+      recordPortfolioResult({
+        id: 'hospital', route: 'hospital', title: 'Local hospital cohort check',
+        summary: { rows_read: report.read, patients_used: A.n, deaths_observed: A.deaths, median_followup_months: A.followup, known_status_fraction_36m: A.known36 },
+        metrics: { uno_c: A.c.est, uno_c_bootstrap_sd: sd, observed_mortality_36m: A.km?.[36]?.est, mean_model_risk_36m: A.meanPred?.[36] },
+        evaluation_summary:{schema:'gdclens.evaluation_summary.v1',kind:'local_cohort_transport_audit',model_identifier:'GDC Lens clinical Cox model '+String(model.version||'bundled'),population:'Locally uploaded patient-level cohort (browser-local)',endpoint:'All-cause overall survival',horizon_months:36,validation_design:'Local retrospective cohort evaluation with 200 bootstrap resamples for discrimination uncertainty',censoring_method:'Kaplan–Meier calibration and censoring-aware Uno concordance',estimates:{patients_used:A.n,deaths_observed:A.deaths,uno_c:A.c.est,uno_c_bootstrap_sd:sd,observed_mortality_36m:A.km?.[36]?.est??null,mean_model_risk_36m:A.meanPred?.[36]??null}},
+        evidence_type: 'locally analysed patient-level cohort; only aggregate summaries are retained in this tab',
+        run_manifest: runManifest,
+        notes: ['Local results are specific to the uploaded cohort and do not establish prospective performance.', 'The uploaded file and patient-level rows are not written to the portfolio report.'],
+      });
     });
   }
 
