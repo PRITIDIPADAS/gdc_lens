@@ -80,7 +80,7 @@ export async function render(root) {
       body.append(liveView(snap, { live, log, release: st && st.data_release, at: new Date() }));
     } catch (e) {
       clear(body);
-      body.append(note(`${e.message}. Showing the snapshot recorded when this site was built, from GDC data release 46.`, 'warn'), snapshotView(snap));
+      body.append(note(`${e.message}. The page is showing the repository snapshot recorded from GDC data release 46.`, 'info'), snapshotView(snap));
     } finally { btn.disabled = false; }
   }
   btn.addEventListener('click', go);
