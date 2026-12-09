@@ -405,3 +405,11 @@ jobs:
             await github.rest.pulls.createReview({
               owner, repo, pull_number: pr.number, event: 'COMMENT', body,
             });
+
+  owner-pr-no-op:
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.user.login == 'PRITIDIPADAS'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Record intentional owner-PR review skip
+        run: echo "PR authored by the repository owner; the external-contributor review is intentionally skipped."

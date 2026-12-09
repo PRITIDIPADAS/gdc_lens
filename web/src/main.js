@@ -1,5 +1,5 @@
 import './style.css';
-import { h, svg, clear, store } from './lib/dom.js';
+import { h, svg, clear, store, disposePage } from './lib/dom.js';
 
 const ROUTES = {
   predict: { label: 'Predict', title: 'Prognosis check', load: () => import('./pages/predict.js') },
@@ -87,18 +87,31 @@ function parseHash() {
 }
 
 let token = 0;
+let activeStage = null;
+
 async function show() {
   const my = ++token;
+  if (activeStage) {
+    disposePage(activeStage);
+    activeStage = null;
+  }
+
   const { name, params } = parseHash();
   const main = document.getElementById('main');
   document.querySelectorAll('.nav a').forEach(a => (a.dataset.route === name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   document.title = `${ROUTES[name].title} | ${NAME}`;
+  main.setAttribute('aria-busy', 'true');
   clear(main);
   main.append(h('div', { class: 'wrap' }, h('p', { class: 'muted', style: { padding: '40px 0' }, role: 'status', text: 'Loading' })));
+
+  // Render in isolation; only the most recently selected route may be mounted.
+  const stage = document.createElement('div');
+  stage.className = 'page-stage';
+
   try {
     const mod = await ROUTES[name].load();
     if (my !== token) return;
-    clear(main);
+
     const ctx = {
       params,
       setParams(obj) {
@@ -106,11 +119,23 @@ async function show() {
         history.replaceState(null, '', `#/${name}?${q}`);
       },
     };
-    await mod.render(main, ctx);
-    if (my === token) window.scrollTo(0, 0);
+
+    await mod.render(stage, ctx);
+    if (my !== token) {
+      disposePage(stage);
+      return;
+    }
+
+    clear(main);
+    main.append(stage);
+    activeStage = stage;
+    main.removeAttribute('aria-busy');
+    window.scrollTo(0, 0);
   } catch (err) {
+    disposePage(stage);
     if (my !== token) return;
     clear(main);
+    main.removeAttribute('aria-busy');
     main.append(h('div', { class: 'wrap' }, h('div', { class: 'note warn', style: { margin: '40px 0' }, role: 'alert' },
       h('p', { text: 'This page could not be loaded.' }), h('p', { class: 'small', text: String(err && err.message || err) }))));
     console.error(err);

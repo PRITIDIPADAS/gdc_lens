@@ -1,6 +1,6 @@
 // Chart toolkit: figure frame with table view, xy (lines, bands, points, whiskers), forest plot, horizontal bars.
 // Marks follow fixed specs: 2 px lines, markers of at least 8 px with a surface ring, hairline solid grid, bars at most 24 px.
-import { h, svg, clear, debounce, fmt, showTip, hideTip } from './dom.js';
+import { h, svg, clear, debounce, fmt, showTip, hideTip, registerPageCleanup } from './dom.js';
 import { scrollable } from './ui.js';
 
 export const SERIES = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)'];
@@ -58,7 +58,13 @@ export function figure({ title, caption, draw, table, legend }) {
   const fig = h('figure', { class: 'fig' },
     h('div', { class: 'fig-head' }, h('div', { class: 'fig-title', text: title }), table ? toggle : null),
     legendEl, body, tbl, caption ? h('figcaption', { class: 'fig-cap' }, caption) : null);
-  new ResizeObserver(debounce(render, 60)).observe(body);
+  const renderLater = debounce(render, 60);
+  const observer = new ResizeObserver(renderLater);
+  observer.observe(body);
+  registerPageCleanup(() => {
+    observer.disconnect();
+    renderLater.cancel();
+  }, fig);
   fig.redraw = () => { lastW = 0; render(); };
   return fig;
 }

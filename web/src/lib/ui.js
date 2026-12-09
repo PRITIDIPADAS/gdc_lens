@@ -1,5 +1,5 @@
 // Shared interface pieces: status glyphs, segmented controls, hypothesis status marks.
-import { h, svg } from './dom.js';
+import { h, svg, debounce, registerPageCleanup } from './dom.js';
 
 const KEYS = { G: 'good', A: 'caution', R: 'fail' };
 export function light(kind, size = 22) {
@@ -52,9 +52,14 @@ export function scrollable(wrap, label) {
     else { wrap.removeAttribute('tabindex'); wrap.removeAttribute('role'); wrap.removeAttribute('aria-label'); }
   };
   if (typeof ResizeObserver === 'function') {
-    const ro = new ResizeObserver(check);
+    const checkLater = debounce(check, 60);
+    const ro = new ResizeObserver(checkLater);
     ro.observe(wrap);
     if (wrap.firstElementChild) ro.observe(wrap.firstElementChild);
+    registerPageCleanup(() => {
+      ro.disconnect();
+      checkLater.cancel();
+    }, wrap);
   }
   check();
   return wrap;

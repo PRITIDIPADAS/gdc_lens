@@ -26,7 +26,40 @@ export function append(el, kids) {
   return el;
 }
 export const clear = el => { while (el.firstChild) el.removeChild(el.firstChild); return el; };
-export const debounce = (fn, ms = 120) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+
+const pageCleanups = new Set();
+export function registerPageCleanup(cleanup, target = null) {
+  if (typeof cleanup !== 'function') return () => {};
+  const record = { cleanup, target };
+  pageCleanups.add(record);
+  return () => pageCleanups.delete(record);
+}
+
+export function disposePage(root = null) {
+  hideTip();
+  for (const record of [...pageCleanups]) {
+    const belongs = root == null || (record.target && (record.target === root || root.contains(record.target)));
+    if (!belongs) continue;
+    pageCleanups.delete(record);
+    try { record.cleanup(); } catch (error) { console.info('A page cleanup could not be completed.', error); }
+  }
+}
+
+export const debounce = (fn, ms = 120) => {
+  let timer = null;
+  const run = (...args) => {
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      fn(...args);
+    }, ms);
+  };
+  run.cancel = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
+  return run;
+};
 export const nextFrame = () => new Promise(r => setTimeout(r, 0));
 
 // ---- formatting (true minus sign, thin grouping)
@@ -50,6 +83,7 @@ let tipEl;
 const tip = () => (tipEl ||= document.getElementById('tip'));
 export function showTip(title, rows, x, y) {
   const el = tip();
+  if (!el) return;
   clear(el);
   if (title) el.append(h('div', { class: 'tip-title', text: title }));
   for (const r of rows) {
@@ -58,17 +92,40 @@ export function showTip(title, rows, x, y) {
       h('span', { class: 'tip-val', text: r.value }),
       r.name ? h('span', { class: 'tip-name', text: r.name }) : null));
   }
+
   el.hidden = false;
-  const w = el.offsetWidth, hgt = el.offsetHeight, pad = 12;
-  let left = x + 14, top = y + 14;
-  if (left + w + pad > innerWidth) left = x - w - 14;
-  if (left < pad) left = pad;
-  if (top + hgt + pad > innerHeight) top = y - hgt - 14;
-  if (top < pad) top = pad;
+  const width = el.offsetWidth;
+  const height = el.offsetHeight;
+  const pad = 12;
+  const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+  const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
+  let left = x + 14;
+  let top = y + 14;
+
+  if (left + width + pad > viewportWidth) left = x - width - 14;
+  if (top + height + pad > viewportHeight) top = y - height - 14;
+
+  const maxLeft = Math.max(pad, viewportWidth - width - pad);
+  const maxTop = Math.max(pad, viewportHeight - height - pad);
+  left = Math.max(pad, Math.min(maxLeft, left));
+  top = Math.max(pad, Math.min(maxTop, top));
+
   el.style.left = `${left}px`;
   el.style.top = `${top}px`;
 }
 export const hideTip = () => { const el = tip(); if (el) el.hidden = true; };
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  window.addEventListener('scroll', hideTip, { capture: true, passive: true });
+  window.addEventListener('resize', hideTip, { passive: true });
+  window.addEventListener('orientationchange', hideTip, { passive: true });
+  window.addEventListener('keydown', event => { if (event.key === 'Escape') hideTip(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hideTip(); });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('scroll', hideTip, { passive: true });
+    window.visualViewport.addEventListener('resize', hideTip, { passive: true });
+  }
+}
 
 export function download(name, text, type = 'text/plain') {
   const url = URL.createObjectURL(new Blob([text], { type }));

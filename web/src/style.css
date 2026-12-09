@@ -100,6 +100,7 @@ pre code { background: none; padding: 0; }
 
 /* ---------- layout ---------- */
 .wrap { max-width: 1160px; margin: 0 auto; padding: 0 20px; }
+.page-stage { display: contents; }
 .page-head { padding: 38px 0 22px; display: grid; gap: 12px; }
 .lede { max-width: 66ch; color: var(--ink-2); font-size: 16.5px; line-height: 1.6; }
 .section { padding: 34px 0 6px; display: grid; gap: 14px; }
@@ -211,7 +212,7 @@ details.adv > div { padding: 0 14px 14px; display: grid; gap: 10px; }
 .tbl td.l, .tbl th.l { text-align: left; white-space: normal; }
 .tbl tr.hl td { background: var(--eosin-wash); }
 
-.tip { position: fixed; z-index: 60; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--rule-2); border-radius: 8px; padding: 9px 11px; box-shadow: var(--shadow); font-size: 12.5px; max-width: 300px; line-height: 1.4; }
+.tip { position: fixed; z-index: 60; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--rule-2); border-radius: 8px; padding: 9px 11px; box-shadow: var(--shadow); font-size: 12.5px; max-width: min(300px, calc(100vw - 24px)); max-height: min(55vh, 320px); overflow: auto; overflow-wrap: anywhere; overscroll-behavior: contain; line-height: 1.4; }
 .tip-title { color: var(--ink-2); margin-bottom: 4px; }
 .tip-row { display: flex; gap: 8px; align-items: center; }
 .tip-key { width: 12px; height: 3px; border-radius: 2px; flex: none; }

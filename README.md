@@ -52,6 +52,7 @@ Pre-specified hypotheses, effect estimates and uncertainty are retained, includi
 | [docs/ADVANCED_AUDIT.md](docs/ADVANCED_AUDIT.md) | External-model IPCW fairness, intersectional calibration, row-level conformal prediction sets, centre-cluster uncertainty and provenance manifest |
 | [docs/INNOVATION_ROADMAP.md](docs/INNOVATION_ROADMAP.md) | Ranked research, product and award-demo roadmap, with acceptance gates and proposed next innovations |
 | [docs/CALIBRATION_UPDATE_LAB.md](docs/CALIBRATION_UPDATE_LAB.md) | Separate-split recalibration experiment, equations, interpretation and validation requirements |
+| [docs/RELEASE_AUDIT.md](docs/RELEASE_AUDIT.md) | Repository inventory, interface lifecycle fixes, engineering audit and prioritised release/innovation gates |
 | [docs/MODEL_CARD.md](docs/MODEL_CARD.md) | Intended use, model specification, cohort evidence, transportability results and versioned limitations |
 
 ## Run it

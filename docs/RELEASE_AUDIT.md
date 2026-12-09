@@ -1,0 +1,113 @@
+# GDC Lens — engineering, interface and research release audit
+
+**Audit date:** 10 December 2026 (Asia/Dhaka)
+**Repository:** `PRITIDIPADAS/gdc_lens`
+**Working branch:** `feat/pwa-launcher-icons`
+**Scope:** repository inventory, application architecture, interface lifecycle, workflow reliability, scientific-method reporting and release gates.
+
+## Repository baseline
+
+GDC Lens is an existing research workbench, not an empty starter. The maintained project includes a Python analysis package, GDC TCGA-BRCA and METABRIC cohort inputs, generated results, methodology/model-card documentation, a static browser application, an offline app shell, unit/parity tests and Playwright browser tests.
+
+The browser application has seven routes:
+
+| Route | Existing capability |
+| --- | --- |
+| Predict | Fixed-horizon overall-survival estimates, 95% bootstrap-refit range, evidence indicators, exact Cox feature decomposition and receptor-status scenario comparison. |
+| Evidence | Leave-one-site-out transport assessment, pooled estimates and prediction intervals, calibration, decision curves and sensitivity analyses. |
+| Label audit | Censoring-label bias comparisons and a deterministic in-browser simulation. |
+| Hospital | Browser-local CSV intake, cohort summary, model evaluation, local calibration experiment and report exports. |
+| Fairness | External survival-model subgroup/intersection audits, IPCW metrics, calibration atlas, centre-cluster uncertainty, known-status split-conformal sets, calibration-update experiment, density support and distribution-shift summaries. |
+| Live GDC | Current public GDC retrieval with a repository-snapshot fallback. |
+| Methods | Model derivation, metric definitions, pre-specified audit re-derivation and published-method support. |
+
+Python and browser implementations are tested for numerical parity. Public data and historical outputs are retained in the repository. The open launcher-icon pull request is preserved as the base for this commit.
+
+## Interface and engineering defects addressed
+
+| Finding | Correction | Regression protection |
+| --- | --- | --- |
+| An asynchronous page could finish after navigation and append stale content into the newly selected route. | Each route now renders into a detached page stage; only the current navigation token can mount that stage. | Playwright test blocks the model request, navigates to Evidence, releases the old request and verifies that the abandoned Predict page never appears. |
+| Chart tooltips could remain visible after scrolling, resizing, orientation changes, tab hiding or route changes. | Shared tooltip placement is clamped to the viewport; tooltip dismissal is wired to those lifecycle events and Escape. | Playwright test checks mobile viewport bounds and dismissal after scroll/navigation. |
+| Chart and scroll-region ResizeObservers could remain attached after their page was removed. | Page-scoped cleanup disconnects observers and cancels pending debounced callbacks when the stage is disposed. | Route lifecycle regression test exercises rapid navigation; cleanup is centralised for every chart and scrollable table. |
+| A tooltip could be taller/wider than a small viewport. | Responsive maximum width/height, bounded placement, overflow handling and safe word wrapping. | Mobile 390 px viewport test verifies all tooltip edges. |
+| An owner-authored PR caused the maintenance workflow to start with no eligible jobs because the external review and daily-audit jobs both intentionally skipped that event. | A permission-minimal successful no-op job now records that owner PR review is intentionally skipped. | The next `pull_request_target` run should expose a completed job rather than an empty startup. |
+
+## Scientific integrity and intended use
+
+Engineering hardening does not change the model, endpoints, estimates, cohort selection, statistical thresholds or validation design. The following safeguards remain part of the product:
+
+- Censored follow-up is not silently treated as a non-event or as survival beyond the censoring time.
+- IPCW and Kaplan–Meier estimates remain conditional on their stated censoring and follow-up assumptions.
+- Subgroup estimates and centre-level intervals retain minimum-support requirements; insufficient evidence is reported as unavailable rather than manufactured.
+- The current split-conformal option remains a fixed-horizon binary prediction-set method on known-status observations. It is not relabelled as censoring-adjusted event-time inference.
+- The fixed-horizon calibration-update experiment remains distinct from the censoring-aware survival audit.
+- Overall survival remains distinct from breast-cancer-specific mortality; the latter needs consistently defined cause-of-death and competing-event data.
+- The application remains a research and model-assurance workbench, not a medical device or an individual-patient decision system.
+
+These are research-validity requirements, not interface restrictions to remove.
+
+## Feature completion map
+
+### Implemented in the existing repository
+
+- Six-site leave-one-site-out transport evaluation and pooled/prediction-interval reporting.
+- Censoring-aware survival metrics, endpoint/window sensitivity, label-bias audit and model-family comparison.
+- Profile-specific model estimate, exact model contribution decomposition and pre-specified evidence indicators.
+- Hospital-local validation workflow and an external-model fairness/subgroup audit.
+- Configurable intersections, calibration bins, centre-level resampling and provenance manifests.
+- Offline app shell and launcher-icon work already present on the open feature branch.
+- Python tests, browser unit/parity tests, Playwright E2E coverage and CI build/test jobs.
+
+### Added by this engineering pass
+
+- Route-isolated rendering with stale-navigation protection.
+- Explicit page-scoped observer cleanup and cancellable debounce callbacks.
+- Tooltip placement and dismissal hardening across desktop and mobile viewport events.
+- Regression tests for stale asynchronous page mounts and tooltip overlay behaviour.
+- A successful, permission-minimal owner-PR workflow path.
+- This durable repository audit and prioritised completion plan.
+
+### Remaining research/product work — not claimed as completed
+
+| Priority | Work item | Completion gate |
+| --- | --- | --- |
+| P0 | Guided data preflight for Hospital/Fairness: inferred mappings, duplicate/missingness checks, time/event coding, unit checks, known-horizon and early-censoring counts, and a de-identified data dictionary. | Malformed/ambiguous inputs are rejected with field-specific messages; supported files round-trip reproducibly. |
+| P0 | Version-complete provenance: app version, commit SHA, model identifier/checksum, schema, metric definitions, deterministic seeds and software versions. | Manifest changes when code/model/configuration changes; no patient rows or direct identifiers are embedded. |
+| P0 | One-variable scenario comparison and downloadable profile explanation. | Scenario values reproduce the canonical model and are explicitly labelled mathematical comparisons, not causal counterfactuals. |
+| P0 | Report studio (HTML/print-ready PDF, CSV and JSON). | Every exported value is generated from the same structured result object rendered in the UI and is covered by tests. |
+| P1 | Deterministic transport stress laboratory for altered censoring, baseline risk, case mix, centre effects and missingness. | Known-truth simulation, repeated seeds, failure scenarios and Python/browser parity are all checked. |
+| P1 | Fairness expansion: subgroup threshold metrics, calibration slopes where supported, subgroup decision curves, prespecified disparity summaries and multiplicity-aware interpretation. | Each metric shows its estimand, counts, interval and minimum support; no universal fairness score is invented. |
+| P1 | Genuine temporal validation and versioned monitoring. | A dated external cohort with predictor-availability timestamps, leakage review and independent evaluation is available. |
+| P2 | Censoring-aware conformal survival inference. | A separate method derivation, stated assumptions, finite-sample/asymptotic claim and dedicated simulation validation are completed before UI integration. |
+| P2 | Competing-risk and cancer-specific endpoints. | Consistent cause-of-death and competing-event data are available and estimands are pre-specified. |
+| P2 | Additional model families. | Identical predictors, folds, hyperparameter governance and paired evaluation justify the extra complexity. |
+| Release | Prospective, multi-centre clinical validation and independent statistical/clinical review. | A separately governed prospective protocol, ethics/privacy process, external validation and regulatory assessment where applicable. |
+
+## Release verification
+
+- The most recent pre-change `CI and deploy` run on the preserved launcher-icon branch completed successfully for its web and Python jobs.
+- The interface changes in this commit are covered by newly added Playwright regression tests and will be exercised by the repository CI on the updated pull request.
+- The project’s existing test suite and Python/browser parity remain release gates; this commit does not replace them.
+- A source-level review is not a substitute for a real browser run. The new CI result must be checked before merging.
+- The daily-maintenance workflow’s previous owner-PR startup failure is targeted by the new no-op job; its next run is the verification point.
+
+## Reproducible checks
+
+From the repository root:
+
+```bash
+pip install -e ".[dev]"
+python -m pytest
+cd web
+npm ci
+npm test
+npm run build
+npm i --no-save playwright axe-core
+npx playwright install chromium
+node tests/e2e.mjs
+```
+
+## Release decision
+
+The repository has a substantial, reproducible research platform and now receives shared UI lifecycle hardening. It is ready for CI evaluation of this engineering change, not for claims of prospective clinical validation or clinical deployment. Remaining roadmap items must pass their stated evidence and validation gates before being represented as complete.

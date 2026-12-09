@@ -286,6 +286,47 @@ await test('theme toggle flips the colour scheme', async page => {
   assert.notEqual(before, after);
 });
 
+await test('chart tooltips remain inside the viewport and dismiss on scroll/navigation', async page => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await go(page, 'predict');
+  await page.waitForSelector('.mk', { timeout: 30000 });
+  await page.locator('.mk').last().hover();
+  await page.waitForFunction(() => document.getElementById('tip') && !document.getElementById('tip').hidden);
+  const tipBox = await page.locator('#tip').boundingBox();
+  assert.ok(tipBox && tipBox.x >= 0 && tipBox.y >= 0, 'tooltip has a visible viewport position');
+  assert.ok(tipBox.x + tipBox.width <= 390, 'tooltip does not extend beyond the right edge');
+  assert.ok(tipBox.y + tipBox.height <= 844, 'tooltip does not extend below the viewport');
+
+  await page.evaluate(() => window.scrollTo(0, 500));
+  await page.waitForFunction(() => document.getElementById('tip').hidden, { timeout: 5000 });
+  await page.locator('.mk').first().hover();
+  await page.waitForFunction(() => !document.getElementById('tip').hidden);
+  await page.evaluate(() => { location.hash = '#/methods'; });
+  await page.waitForSelector('text=Methods and evidence', { timeout: 30000 });
+  await page.waitForFunction(() => document.getElementById('tip').hidden);
+});
+
+await test('rapid route changes never mount a stale asynchronous page', async page => {
+  let releaseModel;
+  const modelGate = new Promise(resolve => { releaseModel = resolve; });
+  await page.route('**/data/model.json', async route => {
+    await modelGate;
+    await route.continue();
+  });
+
+  const modelRequest = page.waitForRequest(request => request.url().endsWith('/data/model.json'));
+  await page.goto(BASE);
+  await modelRequest;
+  await page.evaluate(() => { location.hash = '#/evidence'; });
+  await page.getByRole('heading', { name: 'What the evidence shows', level: 1 }).waitFor({ timeout: 30000 });
+
+  releaseModel();
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('#age-num').count(), 0, 'the abandoned prediction page never replaces the evidence page');
+  assert.equal(await page.locator('#main .page-head h1').count(), 1, 'only the active page is mounted');
+  assert.equal(await page.locator('#main').getAttribute('aria-busy'), null, 'the active page finishes loading');
+});
+
 await test('phone width: no sideways scrolling on any page', async (page, ctx) => {
   await page.setViewportSize({ width: 390, height: 800 });
   for (const r of ['predict', 'evidence', 'labels', 'hospital', 'fairness', 'live', 'methods']) {
