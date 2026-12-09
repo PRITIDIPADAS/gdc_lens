@@ -812,7 +812,7 @@ await test('responsive geometry: no visible text collisions or control overlap a
         const number = rect(document.querySelector('.num-row input[type="number"]'));
         const range = rect(document.querySelector('.num-row input[type="range"]'));
         const headerOverlap = brand && tools && intersects(brand, tools, 1);
-        const numberRangeOverlap = number && range && intersects(number, range, 1);
+        const numberRangeOverlap = Boolean(number && range && intersects(number, range, 1));
         const segments = [...document.querySelectorAll('.seg')].map(seg => {
           const box = seg.getBoundingClientRect();
           const buttons = [...seg.querySelectorAll('button')].map(rect);
