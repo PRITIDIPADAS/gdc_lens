@@ -168,3 +168,26 @@ def test_preflight_validates_event_observation_propensity():
     )
     assert report["status"] == "BLOCKED"
     assert any("propensities must lie in (0, 1]" in error for error in report["errors"])
+
+
+def test_cause_specific_cox_matches_shared_browser_parity_fixture():
+    import json
+    from pathlib import Path
+    from gdclens.research import cause_specific_cox
+
+    fixture=json.loads((Path(__file__).parent/"fixtures"/"cause_specific_cox_parity.json").read_text())
+    rows=fixture["rows"]
+    frame=pd.DataFrame(rows)
+    frame["status"]=frame.apply(lambda row: row["cause"] if int(row["event"])==1 else "0",axis=1)
+    result=cause_specific_cox(
+        frame,time_col="time_months",status_col="status",covariate_columns=["x","z"]
+    )
+    for cause,expected in fixture["expected"].items():
+        fitted=next(item for item in result["results"] if item["cause"]==cause)
+        assert fitted["status"]=="FITTED"
+        assert fitted["cause_events"]==expected["n_events"]
+        assert abs(fitted["log_likelihood"]-expected["log_likelihood"])<1e-6
+        for index,coefficient in enumerate(fitted["coefficients"]):
+            assert abs(coefficient["log_hazard_ratio"]-expected["log_hazard_ratio"][index])<1e-6
+            assert abs(coefficient["hazard_ratio"]-expected["hazard_ratio"][index])<1e-6
+            assert abs(coefficient["standard_error"]-expected["standard_error"][index])<1e-6
