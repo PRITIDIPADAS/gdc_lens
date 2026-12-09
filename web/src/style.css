@@ -587,3 +587,11 @@ img, canvas, video { display: block; max-width: 100%; height: auto; }
   .metric-grid { grid-template-columns: minmax(0, 1fr); }
   .kv { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
+
+/* A few page actions intentionally use both utility classes. In that context
+   .wrap must not apply the centred page-container sizing. */
+.row.wrap { width: auto; max-width: none; margin: 0; padding: 0; }
+@media (min-width: 761px) {
+  .brand { flex: 0 0 auto; }
+  .tools { flex: 1 1 auto; }
+}
