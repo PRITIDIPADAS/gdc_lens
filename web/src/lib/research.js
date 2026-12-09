@@ -255,6 +255,165 @@ export function aalenJohansenBrowser(rows,{timeCol,eventCol,causeCol,horizons=[1
   return {method:'Aalen-Johansen cumulative incidence',n:rows.length,causes,censored:censor.filter(Boolean).length,events:censor.filter(x=>!x).length,timeline,cumulative_incidence_at_horizons:Object.fromEntries(horizons.map(h=>[String(Number(h)),at(h)])),assumptions:['Mutually exclusive first-event causes.','Independent right censoring for the target population.','Competing events remain events; they are not treated as non-informative censoring.']};
 }
 
+function solveCoxSystem(matrix, vector) {
+  const n = vector.length;
+  const augmented = matrix.map((row,i)=>[...row,vector[i]]);
+  for(let col=0;col<n;col++){
+    let pivot=col;
+    for(let row=col+1;row<n;row++)if(Math.abs(augmented[row][col])>Math.abs(augmented[pivot][col]))pivot=row;
+    if(Math.abs(augmented[pivot][col])<1e-12)return null;
+    [augmented[col],augmented[pivot]]=[augmented[pivot],augmented[col]];
+    const divisor=augmented[col][col];
+    for(let j=col;j<=n;j++)augmented[col][j]/=divisor;
+    for(let row=0;row<n;row++){
+      if(row===col)continue;
+      const factor=augmented[row][col];
+      for(let j=col;j<=n;j++)augmented[row][j]-=factor*augmented[col][j];
+    }
+  }
+  return augmented.map(row=>row[n]);
+}
+
+function coxScoreInformation(beta, x, time, event, l2=1e-8) {
+  const n=x.length,p=beta.length;
+  const eta=x.map(row=>row.reduce((sum,value,j)=>sum+value*beta[j],0));
+  const shift=Math.max(...eta);
+  const weights=eta.map(value=>Math.exp(value-shift));
+  const order=Array.from({length:n},(_,i)=>i).sort((a,b)=>time[a]-time[b]||a-b);
+  const sortedTime=order.map(i=>time[i]),sortedEvent=order.map(i=>event[i]);
+  const sortedX=order.map(i=>x[i]),sortedEta=order.map(i=>eta[i]),sortedWeights=order.map(i=>weights[i]);
+  const first=new Array(n);let firstIndex=0;
+  for(let i=0;i<n;i++){if(i===0||sortedTime[i]!==sortedTime[i-1])firstIndex=i;first[i]=firstIndex;}
+  const s0=new Array(n).fill(0);
+  const s1=Array.from({length:n},()=>new Array(p).fill(0));
+  const s2=Array.from({length:n},()=>Array.from({length:p},()=>new Array(p).fill(0)));
+  let acc0=0,acc1=new Array(p).fill(0),acc2=Array.from({length:p},()=>new Array(p).fill(0));
+  for(let i=n-1;i>=0;i--){
+    acc0+=sortedWeights[i];
+    for(let a=0;a<p;a++){
+      acc1[a]+=sortedWeights[i]*sortedX[i][a];
+      for(let b=0;b<p;b++)acc2[a][b]+=sortedWeights[i]*sortedX[i][a]*sortedX[i][b];
+    }
+    s0[i]=acc0;s1[i]=acc1.slice();s2[i]=acc2.map(row=>row.slice());
+  }
+  let logLikelihood=0;
+  const gradient=new Array(p).fill(0);
+  const information=Array.from({length:p},()=>new Array(p).fill(0));
+  for(let i=0;i<n;i++){
+    if(sortedEvent[i]!==1)continue;
+    const at=first[i],denominator=s0[at];
+    if(!(denominator>0))throw new Error('The cause-specific Cox risk set is empty at an event time.');
+    const mean=s1[at].map(value=>value/denominator);
+    logLikelihood+=sortedEta[i]-shift-Math.log(denominator);
+    for(let a=0;a<p;a++){
+      gradient[a]+=sortedX[i][a]-mean[a];
+      for(let b=0;b<p;b++)information[a][b]+=s2[at][a][b]/denominator-mean[a]*mean[b];
+    }
+  }
+  const penalisedLogLikelihood=logLikelihood-.5*l2*beta.reduce((sum,value)=>sum+value*value,0);
+  return {logLikelihood,gradient,information,penalisedLogLikelihood};
+}
+
+function fitCauseSpecificCoxCore(x,time,event) {
+  const n=x.length,p=x[0]?.length||0,l2=1e-8;
+  let beta=new Array(p).fill(0);
+  let current=coxScoreInformation(beta,x,time,event,l2);
+  let iterations=0,converged=false;
+  for(let iteration=0;iteration<60;iteration++){
+    const gradient=current.gradient.map((value,j)=>value-l2*beta[j]);
+    const hessian=current.information.map((row,i)=>row.map((value,j)=>value+(i===j?l2:0)));
+    const step=solveCoxSystem(hessian,gradient);
+    if(!step)throw new Error('Cause-specific Cox information matrix is singular. Remove redundant covariates or use fewer predictors.');
+    let scale=1,nextBeta,nextState;
+    while(true){
+      nextBeta=beta.map((value,j)=>value+scale*step[j]);
+      nextState=coxScoreInformation(nextBeta,x,time,event,l2);
+      if(nextState.penalisedLogLikelihood>=current.penalisedLogLikelihood-1e-12||scale<1e-6)break;
+      scale*=.5;
+    }
+    const done=Math.abs(nextState.penalisedLogLikelihood-current.penalisedLogLikelihood)<1e-9*(1+Math.abs(current.penalisedLogLikelihood));
+    beta=nextBeta;current=nextState;iterations=iteration+1;
+    if(done){converged=true;break;}
+  }
+  const hessian=current.information.map((row,i)=>row.map((value,j)=>value+(i===j?l2:0)));
+  const inverseColumns=[];
+  for(let column=0;column<p;column++){
+    const unit=new Array(p).fill(0);unit[column]=1;
+    inverseColumns.push(solveCoxSystem(hessian,unit));
+  }
+  const standardErrors=inverseColumns.every(Boolean)
+    ? beta.map((_,j)=>Math.sqrt(Math.max(0,inverseColumns[j][j])))
+    : new Array(p).fill(null);
+  return {beta,standardErrors,logLikelihood:current.logLikelihood,iterations,converged};
+}
+
+export function causeSpecificCoxBrowser(rows,{timeCol,eventCol,causeCol,covariateCols}={}) {
+  if(!Array.isArray(rows)||!rows.length)throw new Error('Load a non-empty patient-level CSV first.');
+  const columns=[...new Set((covariateCols||[]).map(value=>String(value).trim()).filter(Boolean))];
+  if(!columns.length)throw new Error('Choose at least one numeric or one-hot encoded covariate.');
+  for(const column of [timeCol,eventCol,causeCol,...columns])if(!column||!(column in rows[0]))throw new Error('Required cause-specific Cox column not found: '+column);
+  const time=rows.map(row=>Number(row[timeCol]));
+  if(time.some(value=>!Number.isFinite(value)||value<0))throw new Error('Cause-specific Cox follow-up times must be finite, non-negative and in months.');
+  const causes=[],status=[];
+  for(const row of rows){
+    const event=parseEvent(row[eventCol]);
+    if(event==null)throw new Error('Event status must be coded 0/1 or an accepted Alive/Dead label.');
+    if(event===0){status.push('0');continue;}
+    const cause=String(row[causeCol]??'').trim();
+    if(!cause)throw new Error('Every event row must have a non-empty cause label.');
+    status.push(cause);if(!causes.includes(cause))causes.push(cause);
+  }
+  causes.sort((a,b)=>a.localeCompare(b));
+  if(!causes.length)throw new Error('No event causes were available for cause-specific Cox fitting.');
+  const rawX=rows.map((row,index)=>columns.map(column=>{
+    const value=row[column];
+    if(value==null||String(value).trim()===''||!Number.isFinite(Number(value)))throw new Error('Covariate '+column+' must be numeric and complete (row '+(index+2)+'). Use one-hot columns for categorical variables.');
+    return Number(value);
+  }));
+  const means=columns.map((_,j)=>rawX.reduce((sum,row)=>sum+row[j],0)/rawX.length);
+  const active=columns.map((_,j)=>j).filter(j=>{
+    const variance=rawX.reduce((sum,row)=>sum+(row[j]-means[j])**2,0)/rawX.length;
+    return variance>1e-12;
+  });
+  if(!active.length)throw new Error('The selected covariates have no variation.');
+  const x=rawX.map(row=>active.map(j=>row[j]-means[j]));
+  const results=causes.map(cause=>{
+    const event=status.map(value=>value===cause?1:0);
+    const causeEvents=event.reduce((sum,value)=>sum+value,0);
+    const competing=status.filter(value=>value!=='0'&&value!==cause).length;
+    if(causeEvents<2)return {cause,status:'NOT_ESTIMABLE_FEWER_THAN_TWO_CAUSE_EVENTS',n:rows.length,cause_events:causeEvents,competing_events_censored:competing,coefficients:[]};
+    const fitted=fitCauseSpecificCoxCore(x,time,event);
+    const coefficients=columns.map((feature,index)=>{
+      const activeIndex=active.indexOf(index);
+      if(activeIndex<0)return {feature,status:'NO_VARIATION',log_hazard_ratio:0,hazard_ratio:1,standard_error:null,hr_95_lower:null,hr_95_upper:null};
+      const beta=fitted.beta[activeIndex],se=fitted.standardErrors[activeIndex];
+      return {
+        feature,status:'ESTIMATED',log_hazard_ratio:beta,hazard_ratio:Math.exp(beta),
+        standard_error:Number.isFinite(se)?se:null,
+        hr_95_lower:Number.isFinite(se)?Math.exp(beta-1.96*se):null,
+        hr_95_upper:Number.isFinite(se)?Math.exp(beta+1.96*se):null,
+      };
+    });
+    return {
+      cause,status:fitted.converged?'FITTED':'FITTED_ITERATION_LIMIT',n:rows.length,
+      cause_events:causeEvents,competing_events_censored:competing,coefficients,
+      log_likelihood:fitted.logLikelihood,iterations:fitted.iterations,
+    };
+  });
+  return {
+    method:'Cause-specific Cox proportional hazards (Breslow ties)',
+    time_unit:'months',covariate_columns:columns,reference_coding:'Covariates are centred at their cohort means; hazard ratios compare a one-unit increase in each supplied covariate.',
+    results,
+    interpretation:[
+      'For each cause, events from other causes are censored at their event time. This estimates the cause-specific hazard among people still event-free.',
+      'Cause-specific hazard ratios are not cumulative-incidence ratios and do not replace Aalen-Johansen cumulative incidence.',
+      'This is not a Fine-Gray subdistribution-hazard model.',
+      'Categorical variables must be encoded as numeric indicators before fitting. Missing covariates are not imputed.',
+      'Interpretation assumes proportional hazards and conditionally independent censoring for the cause-specific model.',
+    ],
+  };
+}
+
 export function focusedConformalBrowser(rows,{timeCol,eventCol,propensityCol,candidateColumns,alpha=.1}) {
   const time=rows.map(r=>Number(r[timeCol])),event=rows.map(r=>parseEvent(r[eventCol])),p=rows.map(r=>Number(r[propensityCol]));
   if(time.some(x=>!Number.isFinite(x)||x<0)||event.some(x=>x==null))throw new Error('Conformal calibration requires valid observed time and censoring indicator.');
