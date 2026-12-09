@@ -73,7 +73,7 @@ const radio = (page, group, v) => page.locator(`[role=radiogroup][aria-label="${
 const browser = await chromium.launch();
 
 await test('every page loads with one heading and no errors', async page => {
-  for (const r of ['predict', 'evidence', 'labels', 'hospital', 'methods']) {
+  for (const r of ['predict', 'evidence', 'labels', 'hospital', 'fairness', 'methods']) {
     await go(page, r);
     assert.equal(await page.locator('h1').count(), 1, `${r}: one h1`);
     assert.equal(await page.locator('.nav a[aria-current=page]').getAttribute('data-route'), r);
