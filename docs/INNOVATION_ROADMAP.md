@@ -83,7 +83,7 @@ The common `gdclens.run_manifest.v1` schema is attached to Overview, Predictor (
 
 Existing Evidence and Fairness pages show held-out site performance, risk-bin calibration and intersectional subgroup estimates. Research Lab adds threshold metrics and calibration intercept/slope diagnostics with uncertainty where estimable.
 
-Remaining work: a shared site/subgroup atlas with the same result objects, subgroup calibration curves, site-level pooled/prediction-interval view, and subgroup decision curves with prespecified estimands and multiplicity-aware interpretation.
+Remaining work: unify the static six-site Evidence results and user-supplied external Fairness results under a single cross-page site/subgroup result schema, so they can be compared and exported without conflating distinct cohorts, model versions or estimands. The external Fairness page already provides subgroup calibration bins and decision curves; the six-site Evidence page already provides pooled and prediction-interval views.
 
 **D. Scenario comparison — one-variable-at-a-time Predictor implemented.**
 
