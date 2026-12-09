@@ -271,9 +271,13 @@ await test('external fairness: synthetic predictions render intersectional calib
   await page.click('button:has-text("Run external-model evaluation")');
   await page.waitForSelector('#fairness-results h2:has-text("External model evaluation")', { timeout: 60000 });
   await page.waitForSelector('#fairness-calibration-update h2:has-text("Calibration update laboratory")', { timeout: 15000 });
+  await page.waitForSelector('#fairness-disparities h2:has-text("Within-variable subgroup disparity contrasts")', { timeout: 15000 });
+  await page.waitForSelector('#fairness-decision-curves h2:has-text("Subgroup decision curves")', { timeout: 15000 });
   assert.ok((await page.locator('#fairness-calibration-update').innerText()).includes('Intercept + slope update'));
   assert.ok((await page.locator('#fairness-calibration').innerText()).includes('Bin 12'), 'custom calibration-bin count is reflected in the atlas');
   assert.ok(await page.locator('#fairness-results table').count() >= 1, 'subgroup metric table visible');
+  assert.ok(await page.locator('#fairness-disparities table tbody tr').count() > 0, 'within-variable disparity contrasts are visible');
+  assert.ok(await page.locator('#fairness-decision-curves table tbody tr').count() > 0, 'subgroup decision-curve points are visible');
   assert.ok(await page.locator('#fairness-calibration table').count() >= 1, 'risk-bin calibration table visible');
   assert.equal(await page.locator('#fairness-calibration figure.fig').count(), 1, 'predicted-versus-observed calibration plot visible');
   await page.locator('#fairness-calibration button.fig-toggle').click();
@@ -291,6 +295,9 @@ await test('external fairness: synthetic predictions render intersectional calib
   assert.ok(report.report.group_columns.includes('ER'));
   assert.ok(report.report.group_columns.includes('age_band'));
   assert.ok(report.report.groups.some(g => g.columns.length === 2), 'pairwise subgroup intersection calculated');
+  assert.ok(report.report.groups.some(g => (g.decision_curve || []).length === 6), 'each estimable subgroup reports the fixed threshold-grid decision curve');
+  assert.ok(report.report.within_attribute_contrasts.length > 0, 'within-variable contrasts are calculated');
+  assert.ok(report.report.within_attribute_contrasts.some(g => Object.keys(g.holm_adjusted_p_values || {}).length > 0), 'Holm-adjusted p-values are included');
   assert.ok(report.conformal.prediction_sets.length > 0, 'row-level conformal records exported');
   fs.rmSync(referenceFile, { force: true });
   assert.match(report.manifest.input.sha256, /^[a-f0-9]{64}$/, 'manifest includes SHA-256 input fingerprint');
