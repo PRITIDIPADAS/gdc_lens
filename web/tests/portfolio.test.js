@@ -153,3 +153,42 @@ test('portfolio HTML escapes aggregate table values and drops non-scalar rows', 
   assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'));
   assert.ok(!html.includes('<img src=x onerror=alert(1)>'));
 });
+
+test('portfolio creates a source-separated evaluation atlas without pooling unlike estimands', () => {
+  clearPortfolioResults();
+  recordPortfolioResult({
+    id:'held-out-evidence',route:'evidence',title:'Held-out site evidence',
+    evaluation_summary:{
+      schema:'gdclens.evaluation_summary.v1',kind:'held_out_site_validation',
+      model_identifier:'GDC Lens clinical Cox model',
+      population:'Six public held-out cohorts',endpoint:'All-cause overall survival',
+      horizon_months:36,validation_design:'Leave-one-cohort-out',
+      censoring_method:'Censoring-aware Uno concordance',
+      estimates:{pooled_uno_c:.693,lower_95:.654,upper_95:.731},
+    },
+  });
+  recordPortfolioResult({
+    id:'external-audit',route:'fairness',title:'External subgroup audit',
+    evaluation_summary:{
+      schema:'gdclens.evaluation_summary.v1',kind:'external_model_subgroup_audit',
+      model_identifier:'External model version A',
+      population:'Uploaded prediction cohort (N=900)',endpoint:'Event by fixed horizon',
+      horizon_months:36,validation_design:'Subgroup and intersectional audit',
+      censoring_method:'IPCW within subgroup',
+      estimates:{estimable_subgroups:7,within_variable_contrasts:3},
+    },
+  });
+  const report=buildPortfolioReport();
+  assert.equal(report.evaluation_atlas.schema,'gdclens.evaluation_atlas.v1');
+  assert.equal(report.evaluation_atlas.entries.length,2);
+  assert.ok(report.evaluation_atlas.pooling_policy.includes('not pooled'));
+  assert.equal(report.evaluation_atlas.entries[0].evaluation_summary.estimates.pooled_uno_c,.693);
+  assert.equal(report.evaluation_atlas.entries[1].evaluation_summary.estimates.estimable_subgroups,7);
+  const html=portfolioReportHtml(report);
+  assert.ok(html.includes('Source-separated evaluation atlas'));
+  assert.ok(html.includes('Leave-one-cohort-out'));
+  assert.ok(html.includes('Uploaded prediction cohort (N=900)'));
+  const csv=portfolioReportCsv(report);
+  assert.ok(csv.includes('evaluation_metric_pooled_uno_c'));
+  assert.ok(csv.includes('evaluation_target_population'));
+});
