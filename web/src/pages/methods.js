@@ -111,11 +111,14 @@ const LIMITS = [
   ['Time zero is diagnosis, but stage is known after surgery.', 'pT and pN come from the surgical specimen. Survival is counted from diagnosis, so anyone who died before surgery is absent and very early risk is slightly understated.'],
   ['The endpoint is death from any cause.', 'Cause of death is not used, so deaths unrelated to breast cancer count as events, more so at older ages.'],
   ['The cohorts are not recent.', 'The public data cover older treatment eras, so they say little about how the model performs for patients treated today. The Hospital page is the route to checking that locally.'],
+  ['External-model fairness is exploratory.', 'The Fairness page evaluates predictions supplied by a user; it does not retrain, inspect, or certify an external model. IPCW requires independent censoring within subgroup, and subgroup gaps are audit signals rather than fairness verdicts.'],
+  ['Conformal prediction is horizon-level only.', 'The optional split-conformal output is for a binary event-by-horizon target on known-status observations. Early-censored rows are excluded; marginal exchangeability coverage is not subgroup-conditional coverage or event-time coverage.'],
 ];
 
 const DEVIATIONS = [
   ['1', 'Age effect made monotone from age 45', 'Yes'], ['2', 'Minimum set size for the reassurance rule raised from 100 to 250', 'Yes'], ['3', 'Passport bootstrap: 100 refits in validation, 300 in the shipped table', 'No, compute budget'],
   ['4', 'Exploratory analyses added or dropped', 'Partly'], ['5', 'Sensitivity grid for the rule threshold (7.5% and 10%)', 'Yes'],
+  ['6', 'External-model IPCW fairness, cluster bootstrap, density support and split-conformal extension', 'Yes, new exploratory extension'],
 ];
 
 function guidanceSection() {
@@ -142,6 +145,7 @@ export async function render(root) {
     section('metrics', 'The measures', 'Each one answers a different question, and none of them needs a yes or no label.', table(['Measure', 'What it asks', 'Why this one'], GLOSSARY, { caption: 'Measures used', left: [0, 1, 2] })),
     section('audit', 'The audit', null, auditSection(res, model)),
     section('limits', 'Limits and intended use', null, h('ul', { class: 'limits' }, ...LIMITS.map(([a, b]) => h('li', {}, h('b', { text: `${a} ` }), b)))),
+    section('external-audit', 'External AI fairness audit', 'The new Fairness page evaluates externally supplied fixed-horizon survival predictions, including subgroup IPCW metrics, centre-cluster uncertainty, optional split-conformal prediction sets and training-reference density support.', h('a', { class: 'btn quiet', href: '#/fairness', text: 'Open the external-model audit' }), h('p', { class: 'small ink2' }, 'The methods and their assumptions are documented in ', h('a', { href: `${REPO}/blob/main/docs/ADVANCED_AUDIT.md`, rel: 'noopener', target: '_blank', text: 'docs/ADVANCED_AUDIT.md' }), '.')),
     section('deviations', 'Deviations from the analysis plan', 'The analysis plan was written before the results were seen. Every change is logged with whether it was decided afterwards, and none removes a result.',
       table(['#', 'Change', 'Decided after seeing results?'], DEVIATIONS, { caption: 'Deviations', left: [1, 2] }),
       h('p', { class: 'small' }, 'Details: ', h('a', { href: `${REPO}/blob/main/docs/DEVIATIONS.md`, rel: 'noopener', target: '_blank', text: 'docs/DEVIATIONS.md' }), ' and ', h('a', { href: `${REPO}/blob/main/docs/ANALYSIS_PLAN.md`, rel: 'noopener', target: '_blank', text: 'docs/ANALYSIS_PLAN.md' }), '.')),
