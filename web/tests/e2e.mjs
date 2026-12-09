@@ -82,7 +82,7 @@ await test('every page loads with one heading and no errors', async page => {
 
 await test('predict: inputs update the estimate and the address', async page => {
   await go(page, 'predict');
-  await page.waitForSelector('.verdict');
+  await page.waitForSelector('.evidence-summary');
   assert.equal(await page.locator('.impact-panel').count(), 1, 'exact model explanation panel is present');
   assert.ok((await page.locator('.impact-panel').innerText()).includes('Exact model decomposition'));
   assert.ok((await page.locator('.est-big').first().innerText()).length > 0, 'numeric model estimate is displayed with profile evidence');
@@ -91,12 +91,12 @@ await test('predict: inputs update the estimate and the address', async page => 
   assert.match(await hash(page), /T=3/); assert.match(await hash(page), /N=2/);
   await page.fill('#age-num', '70'); await page.dispatchEvent('#age-num', 'change');
   assert.match(await hash(page), /age=70/);
-  await page.reload(); await page.waitForSelector('.verdict');
+  await page.reload(); await page.waitForSelector('.evidence-summary');
   assert.equal(await radio(page, 'Tumour size', 3).getAttribute('aria-checked'), 'true');
   assert.equal(await page.inputValue('#age-num'), '70');
   await page.click('text=Node-positive, triple negative');
   assert.match(await hash(page), /ER=neg/);
-  const risk = async () => (await page.locator('.verdict').count()) && (await page.locator('.est-big').first().innerText());
+  const risk = async () => (await page.locator('.evidence-summary').count()) && (await page.locator('.est-big').first().innerText());
   assert.ok(await risk(), 'an estimate or a withheld notice is shown');
 });
 
