@@ -152,6 +152,65 @@ function renderResults(host, report, conformal, density, featureShift, overallBi
     table(['Subgroup', 'Centres', 'Interval status', 'IPCW Brier 95% interval'], ciRows, { caption: 'Centre-level uncertainty', left: [0] }),
   );
 
+  const disparityMetrics = ['brier','observed_expected_ratio','calibration_gap','net_benefit'];
+  const disparityRows = (report.within_attribute_contrasts || []).map(item => {
+    const formatCI = metric => {
+      const interval = item.intervals_95?.[metric];
+      return interval ? fmt.num(interval.lower,3)+' to '+fmt.num(interval.upper,3) : 'not estimated';
+    };
+    const adjustedP = metric => Number.isFinite(item.holm_adjusted_p_values?.[metric])
+      ? fmt.num(item.holm_adjusted_p_values[metric],3) : 'not estimated';
+    return [
+      item.variable, item.comparison, fmt.int(item.target_n)+' / '+fmt.int(item.reference_n),
+      fmt.num(item.differences?.brier,3), formatCI('brier'), adjustedP('brier'),
+      fmt.num(item.differences?.observed_expected_ratio,3), formatCI('observed_expected_ratio'), adjustedP('observed_expected_ratio'),
+      fmt.num(item.differences?.calibration_gap,3), formatCI('calibration_gap'), adjustedP('calibration_gap'),
+      fmt.num(item.differences?.net_benefit,3), formatCI('net_benefit'), adjustedP('net_benefit'),
+    ];
+  });
+  const disparityCsv = [
+    ['variable','comparison','target_n','reference_n','reference_rule',...disparityMetrics.flatMap(metric=>[metric+'_difference',metric+'_lower_95',metric+'_upper_95',metric+'_bootstrap_p',metric+'_holm_adjusted_p'])],
+    ...(report.within_attribute_contrasts || []).map(item=>[
+      item.variable,item.comparison,item.target_n,item.reference_n,item.reference_rule,
+      ...disparityMetrics.flatMap(metric=>[
+        item.differences?.[metric] ?? '',
+        item.intervals_95?.[metric]?.lower ?? '',
+        item.intervals_95?.[metric]?.upper ?? '',
+        item.bootstrap_p_values?.[metric] ?? '',
+        item.holm_adjusted_p_values?.[metric] ?? '',
+      ]),
+    ]),
+  ].map(row=>row.map(value=>'"'+String(value??'').replaceAll('"','""')+'"').join(',')).join('\\n');
+  const disparityButton = h('button',{class:'btn quiet',type:'button',text:'Download multiplicity-adjusted disparity contrasts (CSV)',onclick:()=>download('gdc_lens_subgroup_disparity_contrasts.csv',disparityCsv,'text/csv;charset=utf-8')});
+  const disparitySection = section('fairness-disparities','Within-variable subgroup disparity contrasts',
+    'Each selected variable is analysed separately. The largest observed category is the deterministic reference. Intersections remain visible in the subgroup atlas but are not mixed into these contrasts.',
+    disparityRows.length
+      ? table(['Variable','Compared with reference','N target / ref','Brier difference','95% interval','Holm p','O/E difference','95% interval','Holm p','Calibration-gap difference','95% interval','Holm p','Net-benefit difference','95% interval','Holm p'],disparityRows,{caption:'Within-variable subgroup contrasts with multiplicity adjustment',left:[0,1]})
+      : note('No within-variable contrast had enough support for estimation. Increase data support or review the selected subgroup dimensions.'),
+    note('Bootstrap intervals are nominal 95% percentile intervals, not simultaneous intervals. Holm adjustment is applied to bootstrap p-values separately for each metric across the available within-variable contrasts. This is descriptive model evaluation, not a fairness certification.'),
+    disparityButton,
+  );
+
+  const curveRows = report.groups.flatMap(group=>(group.decision_curve||[]).map(point=>[
+    group.group,fmt.int(group.n),fmt.pct(point.threshold,0),fmt.num(point.net_benefit_model,4),
+    fmt.num(point.net_benefit_treat_all,4),fmt.num(point.net_benefit_treat_none,4),
+  ]));
+  const curveCsv = [
+    ['subgroup','n','threshold','net_benefit_model','net_benefit_treat_all','net_benefit_treat_none'],
+    ...report.groups.flatMap(group=>(group.decision_curve||[]).map(point=>[
+      group.group,group.n,point.threshold,point.net_benefit_model,point.net_benefit_treat_all,point.net_benefit_treat_none,
+    ])),
+  ].map(row=>row.map(value=>'"'+String(value??'').replaceAll('"','""')+'"').join(',')).join('\\n');
+  const curveButton = h('button',{class:'btn quiet',type:'button',text:'Download subgroup decision curves (CSV)',onclick:()=>download('gdc_lens_subgroup_decision_curves.csv',curveCsv,'text/csv;charset=utf-8')});
+  const decisionCurveSection = section('fairness-decision-curves','Subgroup decision curves',
+    'Group-level Kaplan–Meier net benefit is evaluated over a fixed threshold grid. It is shown beside treat-all and treat-none strategies; censoring assumptions apply within each subgroup.',
+    curveRows.length
+      ? table(['Subgroup','N','Risk threshold','Model net benefit','Treat all','Treat none'],curveRows,{caption:'Subgroup fixed-horizon decision curve values',left:[0]})
+      : note('No subgroup decision-curve points are available for this run.'),
+    note(report.decision_curve_method || 'Kaplan–Meier fixed-horizon net benefit.'),
+    curveButton,
+  );
+
   let conformalBody;
   if (conformal && conformal.status === 'FITTED') {
     const coverageTiles = h('div', { class: 'metric-grid' },
@@ -235,7 +294,7 @@ function renderResults(host, report, conformal, density, featureShift, overallBi
       h('p', { class: 'small ink2', text: 'The held-out-centre declaration is supplied by the operator and cannot be independently verified by the audit.' }),
     ),
   );
-  host.append(summary, calibration, calibrationUpdateView(calibrationLab), uncertainty, conformalSection, densitySection, manifestSection, exports, methods);
+  host.append(summary, calibration, disparitySection, decisionCurveSection, calibrationUpdateView(calibrationLab), uncertainty, conformalSection, densitySection, manifestSection, exports, methods);
 }
 
 export async function render(root){
