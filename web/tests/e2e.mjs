@@ -302,7 +302,7 @@ await test('chart tooltips remain inside the viewport and dismiss on scroll/navi
   await page.locator('.mk').first().hover();
   await page.waitForFunction(() => !document.getElementById('tip').hidden);
   await page.evaluate(() => { location.hash = '#/methods'; });
-  await page.waitForSelector('text=Methods and evidence', { timeout: 30000 });
+  await page.waitForSelector('text=Methods and model evidence', { timeout: 30000 });
   await page.waitForFunction(() => document.getElementById('tip').hidden);
 });
 
