@@ -39,6 +39,7 @@ export async function render(root) {
     id:'overview-study',route:'overview',title:'Held-out multi-cohort study evidence',
     summary:{cohorts:6,patients_analysed:2811,deaths_observed:1175,profiles_checked_against_model_rules:24624,evidence_type:'retrospective multi-cohort evaluation'},
     metrics:{pooled_uno_c:0.693,pooled_uno_ci_lower:0.654,pooled_uno_ci_upper:0.731,site_prediction_interval_lower:0.621,site_prediction_interval_upper:0.764,observed_expected_min:0.51,observed_expected_max:1.60},
+    aggregate_tables:{held_out_cohorts:{scope:'cohort_aggregate',caption:'Public retrospective cohort-level results from the six held-out sites; no patient records are included.',columns:['held_out_cohort','patients','deaths','observed_expected_mortality','median_followup_months'],rows:SITES.map(([name,n,deaths,oe,followup])=>[name,n,deaths,oe,followup])}},
     run_manifest:createRunManifest({route:'overview',engine:'bundled retrospective cohort overview',sourceKind:'repository-held-out cohort results',sourceRows:2811,modelIdentifier:'GDC Lens clinical Cox model',configuration:{cohorts:6,endpoint:'all-cause overall survival',validation:'leave-one-cohort-out'}}),
     notes:['Retrospective evidence only; it does not establish prospective clinical performance or clinical benefit.'],
   });
