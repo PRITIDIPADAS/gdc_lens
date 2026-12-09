@@ -278,6 +278,7 @@ export async function render(root) {
   root.append(h('div', { class: 'wrap' },
     h('div', { class: 'page-head' }, h('h1', { text: 'Check the model on your own patients' }),
       h('p', { class: 'lede', text: 'Survival models usually rank patients much the same at a new hospital but can misjudge the level of risk. Load follow-up data from your hospital to see how this model does there and to estimate the one number that corrects it. The file never leaves this browser.' })),
+    section('external-model-audit', 'Audit another AI model', 'For a model already used by your centre, upload its fixed-horizon predictions to the Fairness page for subgroup-level IPCW checks, support-based abstention and optional conformal analysis.', h('a', { class: 'btn quiet', href: '#/fairness', text: 'Open external-model fairness audit' })),
     section('data', 'Your data', null, h('div', { class: 'cols-2' }, h('div', { class: 'stack' }, drop, status), formatPanel())),
     out));
 }
