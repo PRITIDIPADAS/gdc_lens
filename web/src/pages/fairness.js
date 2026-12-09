@@ -239,6 +239,7 @@ function renderResults(host, report, conformal, density, featureShift, overallBi
       h('div',{class:'metric'},h('span',{text:'Required events / subgroup'}),h('b',{text:fmt.int(precisionPlan?.required_events)})),
       h('div',{class:'metric'},h('span',{text:'Required non-events / subgroup'}),h('b',{text:fmt.int(precisionPlan?.required_nonevents)})),
       h('div',{class:'metric'},h('span',{text:'Design effect'}),h('b',{text:fmt.num(precisionPlan?.design_effect,2)})),
+      h('div',{class:'metric'},h('span',{text:'Minimum independent centres'}),h('b',{text:fmt.int(precisionPlan?.minimum_independent_centres)})),
     ),
     table(['Subgroup','Planning status','Current N','Known status','Events','Non-events','Projected N','Additional N','Projected centres','Additional centres'],
       precisionRows,{caption:'Approximate subgroup precision planning reference',left:[0]}),
