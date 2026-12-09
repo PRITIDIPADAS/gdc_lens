@@ -5,6 +5,7 @@ import {
   preflightResearchRows,
   ipcwThresholdAudit,
   aalenJohansenBrowser,
+  causeSpecificCoxBrowser,
   focusedConformalBrowser,
   deterministicTransportStress,
   buildResearchReport,
@@ -178,10 +179,48 @@ test('research report is versioned and excludes patient-level rows and identifie
     configuration: { horizon_months: 36 },
   });
   const serialized = JSON.stringify(report);
-  assert.equal(report.schema, 'gdclens.research_report.v2');
+  assert.equal(report.schema, 'gdclens.research_report.v3');
   assert.equal(report.privacy.patient_rows_exported, false);
   assert.ok(!serialized.includes('PRIVATE-PERSON'));
   assert.ok(report.metric_definitions.competing_risks);
   assert.ok(reportHtml(report).includes('gdclens.research_report.v2'));
   assert.ok(reportHtml(report).includes('GDC Lens Research Report'));
+});
+
+test('browser cause-specific Cox separates event causes and estimates covariate hazard ratios', () => {
+  let state=20261210;
+  const random=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
+  const rows=[];
+  for(let i=0;i<1800;i++){
+    const x=-1+2*random();
+    const h1=.012*Math.exp(.55*x),h2=.008*Math.exp(-.25*x);
+    const e1=-Math.log(Math.max(.0001,random()))/h1;
+    const e2=-Math.log(Math.max(.0001,random()))/h2;
+    const censor=-Math.log(Math.max(.0001,random()))/0.012;
+    const time=Math.min(e1,e2,censor);
+    const event=e1<=e2&&e1<=censor?1:e2<e1&&e2<=censor?1:0;
+    const cause=event?(e1<e2?'breast':'other'):'';
+    rows.push({time_months:time,event,cause,x,site:'C'+(i%10)});
+  }
+  const result=causeSpecificCoxBrowser(rows,{timeCol:'time_months',eventCol:'event',causeCol:'cause',covariateCols:['x']});
+  assert.equal(result.method,'Cause-specific Cox proportional hazards (Breslow ties)');
+  assert.deepEqual(result.results.map(x=>x.cause),['breast','other']);
+  assert.ok(result.results.every(x=>x.cause_events>=2));
+  const breast=result.results.find(x=>x.cause==='breast').coefficients[0];
+  const other=result.results.find(x=>x.cause==='other').coefficients[0];
+  assert.ok(breast.hazard_ratio>1,'positive effect for breast-cancer cause');
+  assert.ok(other.hazard_ratio<1,'negative effect for competing cause');
+  assert.ok(Number.isFinite(breast.hr_95_lower)&&Number.isFinite(breast.hr_95_upper));
+  assert.ok(result.interpretation.some(x=>x.includes('not a Fine-Gray')));
+});
+
+test('cause-specific Cox rejects missing event causes and nonnumeric covariates', () => {
+  assert.throws(()=>causeSpecificCoxBrowser([
+    {time:10,event:1,cause:'',x:1},
+    {time:20,event:0,cause:'',x:2},
+  ],{timeCol:'time',eventCol:'event',causeCol:'cause',covariateCols:['x']}),/non-empty cause label/);
+  assert.throws(()=>causeSpecificCoxBrowser([
+    {time:10,event:1,cause:'breast',x:'high'},
+    {time:20,event:0,cause:'',x:'low'},
+  ],{timeCol:'time',eventCol:'event',causeCol:'cause',covariateCols:['x']}),/must be numeric/);
 });
