@@ -345,6 +345,12 @@ await test('external fairness: synthetic predictions render intersectional calib
   assert.ok(await page.locator('#fairness-disparities table tbody tr').count() > 0, 'within-variable disparity contrasts are visible');
   assert.ok(await page.locator('#fairness-decision-curves table tbody tr').count() > 0, 'subgroup decision-curve points are visible');
   assert.ok(await page.locator('#fairness-precision-plan table tbody tr').count() > 0, 'subgroup precision planning is visible');
+  const [precisionDownload]=await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button',{name:'Download precision-planning table (CSV)'}).click(),
+  ]);
+  assert.equal(precisionDownload.suggestedFilename(),'gdc_lens_subgroup_precision_plan.csv');
+  assert.match(fs.readFileSync(await precisionDownload.path(),'utf8'),/projected_total_patients/);
   assert.ok(await page.locator('#fairness-calibration table').count() >= 1, 'risk-bin calibration table visible');
   assert.equal(await page.locator('#fairness-calibration figure.fig').count(), 1, 'predicted-versus-observed calibration plot visible');
   await page.locator('#fairness-calibration button.fig-toggle').click();
