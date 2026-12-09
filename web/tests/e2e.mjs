@@ -441,7 +441,12 @@ if (axeSource) await test('accessibility: no automated violations on any page, i
         await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
         if (!(await page.evaluate(() => !!window.axe))) await page.addScriptTag({ content: axeSource });
         const res = await page.evaluate(() => window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }));
-        for (const v of res.violations) found.push(`${r} ${theme} ${size.width}px: ${v.id} (${v.nodes.length}) ${v.nodes[0].target.join(' ')}`);
+        for (const v of res.violations) {
+          for (const node of v.nodes) {
+            const details = node.any?.[0]?.data || {};
+            found.push(`${r} ${theme} ${size.width}px: ${v.id} ${node.target.join(' ')} fg=${details.fgColor||'n/a'} bg=${details.bgColor||'n/a'} ratio=${details.contrastRatio||'n/a'} expected=${details.expectedContrastRatio||'n/a'}`);
+          }
+        }
       }
     }
   }
