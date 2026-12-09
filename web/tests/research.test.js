@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { parseCsv } from '../src/lib/external-audit.js';
+import fs from 'node:fs';
 
 import {
   preflightResearchRows,
@@ -250,4 +252,21 @@ test('browser cause-specific Cox matches the shared Python parity fixture', () =
       assert.ok(Math.abs(coefficient.standard_error - expected.standard_error[index]) < 1e-6);
     });
   }
+});
+
+test('browser cause-specific Cox matches the shared 700-row Python parity fixture', () => {
+  const csv = fs.readFileSync(new URL('../../tests/fixtures/cause_specific_cox_parity.csv', import.meta.url), 'utf8');
+  const rows = parseCsv(csv);
+  const report = causeSpecificCoxBrowser(rows, {
+    timeCol: 'time_months', eventCol: 'status', causeCol: 'status', covariateCols: ['x'],
+  });
+  assert.deepEqual(report.results.map(result => result.cause), ['breast', 'other']);
+  const breast = report.results.find(result => result.cause === 'breast');
+  const other = report.results.find(result => result.cause === 'other');
+  assert.equal(breast.cause_events, 318);
+  assert.equal(other.cause_events, 228);
+  assert.ok(Math.abs(breast.coefficients[0].log_hazard_ratio - 0.387322600788) < 2e-6);
+  assert.ok(Math.abs(other.coefficients[0].log_hazard_ratio - (-0.297420854861)) < 2e-6);
+  assert.ok(Math.abs(breast.coefficients[0].standard_error - 0.050565531337) < 2e-6);
+  assert.ok(Math.abs(other.coefficients[0].standard_error - 0.061654847798) < 2e-6);
 });
