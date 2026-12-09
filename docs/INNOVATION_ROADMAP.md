@@ -7,6 +7,14 @@ The browser application now supports analyst-selected subgroup columns without a
 The Fairness page now includes a fixed-horizon calibration-update laboratory. It fits an intercept-only update and an intercept-plus-slope logistic update on rows marked `calibration`, then compares original and updated probabilities only on rows marked `evaluation`. The experiment exports evaluation-row predictions and is included in the audit JSON. Its complete-known-status estimand is explicitly separate from the primary censoring-aware survival metrics; it is not evidence of prospective benefit or a replacement for external validation.
 
 
+## Implementation update — interface reliability and lifecycle hardening
+
+The application now renders route changes into detached stages and mounts only the latest requested route. Page-scoped cleanup disconnects chart/table observers and cancels pending debounce callbacks. Shared chart tooltips are kept within the viewport and dismissed on scroll, resize, orientation changes, tab visibility changes, Escape and route disposal. Browser regression tests cover mobile tooltip geometry and rapid navigation during a delayed model load.
+
+The daily review workflow also has an explicit successful owner-PR no-op path. This prevents a repository-owner pull request from producing an empty run when both the external-review and daily-audit jobs are intentionally ineligible.
+
+The full engineering and research release audit is recorded in [RELEASE_AUDIT.md](RELEASE_AUDIT.md). Its completion table distinguishes work already implemented from the remaining data-preflight, report-studio, stress-validation and external-validation roadmap. Scientific validity requirements remain in force.
+
 **Product direction:** GDC Lens is a browser-first breast-cancer prognosis transportability and model-assurance workbench. Its strongest differentiator is not another risk calculator. It is the end-to-end chain from multi-cohort evidence, to profile-level explanation, to local validation, to subgroup calibration and reproducible reporting.
 
 This roadmap separates features already implemented on the innovation branch from research work that requires new data, derivations or external validation.

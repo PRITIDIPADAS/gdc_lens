@@ -18,7 +18,7 @@ try { ({ chromium } = require('playwright')); } catch {
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 if (!fs.existsSync(path.join(ROOT, 'index.html'))) { console.error('Build the site first: npm run build'); process.exit(2); }
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.csv': 'text/csv; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.csv': 'text/csv; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   let file = path.join(ROOT, decodeURIComponent(url.pathname));
@@ -82,6 +82,18 @@ await test('installable app shell supports an offline research demo', async (pag
   const manifest = await manifestResponse.json();
   assert.equal(manifest.name.startsWith('GDC Lens'), true);
   assert.equal(manifest.display, 'standalone');
+  for (const [size, iconPath] of [[192, './icons/icon-192.png'], [512, './icons/icon-512.png']]) {
+    assert.ok(manifest.icons.some(icon => icon.src === iconPath && icon.sizes === size + 'x' + size && icon.type === 'image/png'));
+    const iconResponse = await page.request.get(new URL(iconPath, BASE).href);
+    assert.equal(iconResponse.status(), 200);
+    assert.equal(iconResponse.headers()['content-type'].split(';')[0], 'image/png');
+    const dimensions = await page.evaluate(async path => {
+      const response = await fetch(path);
+      const bitmap = await createImageBitmap(await response.blob());
+      return [bitmap.width, bitmap.height];
+    }, iconPath);
+    assert.deepEqual(dimensions, [size, size]);
+  }
 
   await page.waitForSelector('.evidence-summary');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
@@ -272,6 +284,60 @@ await test('theme toggle flips the colour scheme', async page => {
   assert.ok(attr === 'dark' || attr === 'light');
   const after = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   assert.notEqual(before, after);
+});
+
+await test('chart tooltips remain inside the viewport and dismiss on scroll/navigation', async page => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await go(page, 'predict');
+  await page.waitForSelector('svg.ch > rect[fill="transparent"]', { timeout: 30000 });
+  const hitArea = page.locator('svg.ch > rect[fill="transparent"]').last();
+  await hitArea.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'center' }));
+  await hitArea.hover();
+  await page.waitForFunction(() => document.getElementById('tip') && !document.getElementById('tip').hidden);
+  const tipBox = await page.locator('#tip').boundingBox();
+  assert.ok(tipBox && tipBox.x >= 0 && tipBox.y >= 0, 'tooltip has a visible viewport position');
+  assert.ok(tipBox.x + tipBox.width <= 390, 'tooltip does not extend beyond the right edge');
+  assert.ok(tipBox.y + tipBox.height <= 844, 'tooltip does not extend below the viewport');
+
+  await page.evaluate(() => window.scrollTo(0, 500));
+  await page.waitForFunction(() => document.getElementById('tip').hidden, { timeout: 5000 });
+  await hitArea.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'center' }));
+  await hitArea.hover();
+  await page.waitForFunction(() => !document.getElementById('tip').hidden);
+  await page.evaluate(() => { location.hash = '#/methods'; });
+  await page.waitForSelector('text=Methods and model evidence', { timeout: 30000 });
+  await page.waitForFunction(() => document.getElementById('tip').hidden);
+});
+
+await test('rapid route changes never mount a stale asynchronous page', async page => {
+  // Delay the app's own fetch before it reaches the network. This remains deterministic
+  // when the offline service worker is active and does not rely on network interception.
+  await page.addInitScript(() => {
+    const originalFetch = window.fetch.bind(window);
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    window.__releaseGdcLensModel = release;
+    window.__gdcLensModelRequestStarted = false;
+    window.fetch = (input, init) => {
+      const requestUrl = typeof input === 'string' ? input : (input && input.url ? input.url : String(input));
+      if (requestUrl.endsWith('/data/model.json')) {
+        window.__gdcLensModelRequestStarted = true;
+        return gate.then(() => originalFetch(input, init));
+      }
+      return originalFetch(input, init);
+    };
+  });
+
+  await page.goto(BASE);
+  await page.waitForFunction(() => window.__gdcLensModelRequestStarted === true);
+  await page.evaluate(() => { location.hash = '#/evidence'; });
+  await page.getByRole('heading', { name: 'What the evidence shows', level: 1 }).waitFor({ timeout: 30000 });
+
+  await page.evaluate(() => window.__releaseGdcLensModel());
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('#age-num').count(), 0, 'the abandoned prediction page never replaces the evidence page');
+  assert.equal(await page.locator('#main .page-head h1').count(), 1, 'only the active page is mounted');
+  assert.equal(await page.locator('#main').getAttribute('aria-busy'), null, 'the active page finishes loading');
 });
 
 await test('phone width: no sideways scrolling on any page', async (page, ctx) => {
