@@ -403,7 +403,7 @@ await test('Fairness retains missing subgroup values as an explicit analysis cat
     lines.push([time.toFixed(4),event,risk,'Centre-'+(i%10),er,(i%3===0?'45-59':'60+'),(i%3===0?'II':'III')].join(','));
   }
   const source=path.join(os.tmpdir(),`gdc-lens-missing-groups-${process.pid}.csv`);
-  fs.writeFileSync(source,lines.join('\\n'));
+  fs.writeFileSync(source,lines.join(String.fromCharCode(10)));
   await page.locator('#fairness-file').setInputFiles(source);
   await page.waitForFunction(()=>document.querySelector('#fairness-load')?.textContent.includes('Loaded'));
   await page.locator('#f-groups').fill('ER');
