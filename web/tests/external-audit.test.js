@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { auditSurvivalSubgroups } from '../src/lib/external-audit.js';
+import { auditSurvivalSubgroups, approximateSubgroupPrecisionPlan } from '../src/lib/external-audit.js';
 
 function synthetic(n=1200,centres=10,seed=921){
   let state=seed>>>0;
@@ -57,4 +57,30 @@ test('within-variable contrasts use largest-category references and Holm-adjuste
     const adjusted=contrast.holm_adjusted_p_values.brier;
     if(Number.isFinite(adjusted))assert.ok(adjusted>=0&&adjusted<=1);
   }
+});
+
+test('subgroup precision planner applies worst-case binomial margins and cluster design effect',()=>{
+  const report=auditSurvivalSubgroups(synthetic(),{
+    riskCol:'risk_36m',timeCol:'time_months',eventCol:'event',
+    groupCols:['ER'],clusterCol:'site',horizon:36,
+    minN:30,minEvents:10,minNonevents:10,dcaThreshold:.15,
+    heldOut:true,bootstrapReplicates:60,minClusters:8,calibrationBins:5,seed:21,
+  });
+  const plan=approximateSubgroupPrecisionPlan(report,{
+    targetHalfWidth:.05,intraclusterCorrelation:.01,meanClusterSize:50,
+  });
+  assert.equal(plan.simple_random_per_class,385);
+  assert.equal(plan.design_effect,1.49);
+  assert.equal(plan.required_events,Math.ceil(385*1.49));
+  assert.equal(plan.required_nonevents,Math.ceil(385*1.49));
+  assert.ok(plan.groups.length>=2);
+  assert.ok(plan.groups.every(group=>group.projected_total_patients>=group.current_patients));
+  assert.ok(plan.interpretation.some(message=>message.includes('not a power calculation')));
+});
+
+test('subgroup precision planner validates design assumptions',()=>{
+  const report={groups:[]};
+  assert.throws(()=>approximateSubgroupPrecisionPlan(report,{targetHalfWidth:0}),/half-width/);
+  assert.throws(()=>approximateSubgroupPrecisionPlan(report,{intraclusterCorrelation:1}),/ICC/);
+  assert.throws(()=>approximateSubgroupPrecisionPlan(report,{meanClusterSize:0}),/cluster size/);
 });
