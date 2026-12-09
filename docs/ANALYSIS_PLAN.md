@@ -106,3 +106,41 @@ Random seeds are fixed in `scripts/run_all.py`.
 Overall survival mixes cancer and other-cause deaths, which dominate older METABRIC patients. METABRIC and TCGA
 differ in era, treatment and assay. pT and pN in METABRIC are derived from size and node counts. Cohort 6-9 of
 METABRIC has no survival data. Not a medical device; research use only.
+
+
+---
+
+## Supplementary analysis plan: external-model Responsible AI audit (2026-12-09)
+
+This extension was specified after the original GDC Lens analysis and its results. It is a new exploratory software/research extension, not a retroactive claim that these methods were prespecified for the original six-cohort experiment.
+
+### Objective and estimand
+
+Evaluate a supplied model's predicted probability of the event by a declared fixed horizon (default 36 months) across adequately represented subgroups. The software does not retrain the external model. A user declaration that predictions were produced without training/tuning on a centre is recorded but cannot be independently verified by the auditor.
+
+### Outcome and censoring
+
+- Event by or before horizon: outcome 1.
+- Observed follow-up beyond horizon without the event: outcome 0.
+- Censoring before the horizon: horizon outcome unknown. It is excluded from the binary split-conformal calibration/evaluation rows and is never labelled a non-event.
+- For survival discrimination, calibration, Brier and decision-curve metrics, inverse-probability-of-censoring weights are estimated within the subgroup. Interpretation requires independent censoring within subgroup and adequate support through the horizon.
+
+### Subgroup metrics and support rules
+
+Per subgroup report sample size, known horizon status count, events, non-events, early-censored count, censoring survival at the horizon, Uno C, cumulative/dynamic AUC, IPCW Brier and skill, Kaplan-Meier observed risk, mean predicted risk, calibration gap, O/E and decision-curve net benefit. Initial software defaults: minimum N 30, minimum events 10, minimum non-events 10, and censoring survival at horizon at least 0.10. Groups failing these conditions abstain and receive no metrics.
+
+### Cluster uncertainty
+
+Resample independent centres as whole units, preserving patients within each selected centre. Default minimum for cluster intervals is eight independent centres; otherwise retain descriptive point estimates, return an explicit too-few-clusters status, and publish no cluster-bootstrap interval. This threshold is conservative software policy, not a universal mathematical cutoff. GDC Lens' six existing cohorts therefore do not meet the default interval threshold.
+
+### Split conformal
+
+For the binary horizon outcome among records with known horizon status, use absolute probability nonconformity: 1-p for events and p for non-events. Use a separate calibration split and finite-sample order statistic k=ceil((n+1)(1-alpha)); default alpha 0.10, minimum calibration N 50, and at least 10 examples of each class. Report the empirical evaluation coverage and average set size where available. The nominal guarantee is marginal under exchangeability of the retained known-status observations; it is not conditional subgroup coverage and does not resolve informative censoring.
+
+### Density support diagnostic
+
+Fit a mixed product-kernel density on the supplied training-reference features: Gaussian kernel for age and categorical kernels for T, N, ER, PR and HER2. Calculate leave-one-out training log-density scores; flag profiles below the first percentile and categories absent from the reference. This is a relative support diagnostic, not a calibrated distribution-shift probability or a clinical safety guarantee.
+
+### Validation and reporting
+
+Tests cover early-censoring handling, conformal finite-sample quantiles and abstention, leave-one-out density scoring and unseen-category flags, IPCW subgroup metric computation, and cluster-bootstrap abstention with six centres. Browser tests cover page navigation, synthetic-example execution and local report export. Any implementation changes after viewing these tests/results are logged in `docs/DEVIATIONS.md`. All outputs must distinguish descriptive audit results from held-out validation and from clinical validation.
