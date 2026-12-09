@@ -73,7 +73,7 @@ const radio = (page, group, v) => page.locator(`[role=radiogroup][aria-label="${
 const browser = await chromium.launch();
 
 await test('every page loads with one heading and no errors', async page => {
-  for (const r of ['predict', 'evidence', 'labels', 'hospital', 'methods']) {
+  for (const r of ['predict', 'evidence', 'labels', 'hospital', 'fairness', 'methods']) {
     await go(page, r);
     assert.equal(await page.locator('h1').count(), 1, `${r}: one h1`);
     assert.equal(await page.locator('.nav a[aria-current=page]').getAttribute('data-route'), r);
@@ -161,6 +161,21 @@ await test('hospital: a file missing a column is refused with a reason', async p
   fs.rmSync(f, { force: true });
 });
 
+await test('external fairness: synthetic predictions render subgroup metrics and export a report', async page => {
+  await go(page, 'fairness');
+  await page.click('button:has-text("Load synthetic example")');
+  await page.waitForSelector('text=/Loaded 900 synthetic rows/');
+  await page.click('button:has-text("Run subgroup fairness audit")');
+  await page.waitForSelector('#fairness-results h2:has-text("Results")', { timeout: 60000 });
+  assert.ok(await page.locator('#fairness-results table').count() >= 1, 'subgroup metric table visible');
+  assert.ok(await page.locator('#fairness-results').innerText().then(t => t.includes('Conformal prediction sets')), 'conformal results section is visible');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Download JSON report")')]);
+  assert.equal(download.suggestedFilename(), 'gdc_lens_fairness_report.json');
+  const report = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
+  assert.equal(report.report.audit_type, 'ipcw_survival_subgroup_fairness');
+  assert.ok(report.report.groups.length >= 2);
+});
+
 await test('live GDC: reads the records and compares with the snapshot', async page => {
   const body = JSON.stringify(fakeGdc());
   await page.route('https://api.gdc.cancer.gov/**', route => {
@@ -203,7 +218,7 @@ await test('theme toggle flips the colour scheme', async page => {
 
 await test('phone width: no sideways scrolling on any page', async (page, ctx) => {
   await page.setViewportSize({ width: 390, height: 800 });
-  for (const r of ['predict', 'evidence', 'labels', 'hospital', 'live', 'methods']) {
+  for (const r of ['predict', 'evidence', 'labels', 'hospital', 'fairness', 'live', 'methods']) {
     await page.route('https://api.gdc.cancer.gov/**', route => route.abort());
     await go(page, r);
     await page.waitForTimeout(600);
@@ -221,7 +236,7 @@ if (axeSource) await test('accessibility: no automated violations on any page, i
   const found = [];
   for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(size);
-    for (const r of ['predict', 'evidence', 'labels', 'hospital', 'live', 'methods']) {
+    for (const r of ['predict', 'evidence', 'labels', 'hospital', 'fairness', 'live', 'methods']) {
       await go(page, r);
       await page.waitForTimeout(700);
       if (r === 'hospital') { await page.getByRole('button', { name: /example file/i }).click(); await page.waitForTimeout(2200); }

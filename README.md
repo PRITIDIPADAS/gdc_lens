@@ -14,6 +14,7 @@ GDC Lens answers with open data: TCGA-BRCA from the NCI Genomic Data Commons and
 | Evidence | Held-out performance at each of the six sites, pooled with a prediction interval, with calibration and decision curves. |
 | Label audit | What treating censored patients as survivors, or dropping them, does to mortality estimates. Includes a simulation that runs in the tab. |
 | Hospital | Load a CSV of a centre's own patients and get the same checks, a local correction, and a report. The file never leaves the browser. An example file is built in. |
+| Fairness | Evaluate an external model's supplied survival-risk predictions by subgroup, with IPCW metrics, support-based abstention, optional split-conformal horizon sets and training-reference density diagnostics. Selected files are processed locally in the browser. |
 | Live GDC | Re-runs the headline checks on the current GDC records with a model that never saw TCGA. |
 | Methods | The model, the measures, the audit of all 24,624 input profiles (re-derivable in the tab), limits, and published support for the methods. |
 
@@ -48,6 +49,7 @@ Negative and partial results are reported as such. Each hypothesis and its crite
 | [docs/AJCC_CRITERIA.md](docs/AJCC_CRITERIA.md) | Self-assessment against the AJCC acceptance criteria for risk models |
 | [docs/TRIPOD_PROBAST.md](docs/TRIPOD_PROBAST.md) | Reporting checklist and risk-of-bias self-assessment |
 | [docs/EXPERT_SUPPORT.md](docs/EXPERT_SUPPORT.md) | Published statements by methodologists and clinical bodies about these methods, and public ways to ask for a review |
+| [docs/ADVANCED_AUDIT.md](docs/ADVANCED_AUDIT.md) | External-model IPCW fairness, centre-cluster uncertainty, split conformal prediction sets and mixed-kernel density support |
 
 ## Run it
 
@@ -84,7 +86,7 @@ docs/        plan, deviations, results, data notes, review aids
 
 ## Limits
 
-The cohorts are older and retrospective, treatment is not modelled, the model has six predictors, TCGA follow-up is short, and the endpoint is death from any cause. These and more are listed on the Methods page under *Limits and intended use*.
+The cohorts are older and retrospective, treatment is not modelled, the model has six predictors, TCGA follow-up is short, and the endpoint is death from any cause. These and more are listed on the Methods page under *Limits and intended use*. The external audit evaluates supplied predictions without retraining. Its split-conformal option is a binary fixed-horizon marginal method over known-status rows, not a censoring-adjusted event-time interval. Cluster confidence intervals abstain when fewer than eight independent centres are available. See [docs/ADVANCED_AUDIT.md](docs/ADVANCED_AUDIT.md).
 
 ## Feedback
 

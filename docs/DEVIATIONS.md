@@ -51,3 +51,15 @@ depends on it.
 
 With the 5% target certifying only 21 to 62% of patients, two looser targets (7.5% and 10%) were added as a
 sensitivity analysis. They are not used for the headline result.
+
+
+## Supplementary external-model audit extension (2026-12-09)
+
+This section records a new extension designed after the original analysis plan/results; it does not change the original study estimands or claim that extension analyses were prespecified for the initial experiment.
+
+- Added `gdclens/advanced_audit.py` with fixed-horizon split-conformal sets, mixed-kernel training-density support and IPCW subgroup survival auditing for supplied model predictions.
+- Added a browser-local Fairness page with configurable subgroup/centre columns and JSON/CSV report exports.
+- Added centre-level bootstrap resampling. Confidence intervals are intentionally withheld below eight independent centres; the original dataset's six sites are therefore not sufficient under this default.
+- Conformal prediction is restricted to known binary status at a fixed horizon. Patients censored before that horizon are excluded. This is not a censoring-adjusted event-time conformal method and does not guarantee subgroup-conditional coverage.
+- Added tests for the new methods and a browser end-to-end test. The GitHub Actions workflow already provisions Playwright/Chromium for E2E execution.
+- Browser test results from a local execution environment that blocks localhost navigation must be reported as skipped/blocked, not passed. The browser-enabled GitHub Actions runner or Codespaces is the intended full E2E environment.

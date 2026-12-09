@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseCsv, knownHorizonLabel, auditSurvivalSubgroups, splitConformal, profileDensitySupport } from '../src/lib/external-audit.js';
+
+function rows(n=900, centres=10) {
+  let seed=4;
+  const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+  const pick=a=>a[Math.floor(rnd()*a.length)];
+  return Array.from({length:n},(_,i)=>{
+    const age=30+Math.floor(rnd()*55),stage=pick(['I','II','III']),ER=rnd()<.3?'neg':'pos';
+    const risk=Math.max(.01,Math.min(.85,.05+.002*(age-40)+(stage==='III'?.16:stage==='II'?.07:0)+(ER==='neg'?.05:0)+(rnd()-.5)*.08));
+    const eventTime=-36*Math.log(Math.max(.001,rnd()))/Math.max(.2,risk*2.2),censor=-70*Math.log(Math.max(.001,rnd()));
+    const time=Math.min(eventTime,censor);
+    return {site:'C'+(i%centres),age,age_band:age<50?'<50':age<65?'50-64':'65+',stage,ER,PR:ER,HER2:pick(['pos','neg','unk']),T:String(Math.floor(rnd()*3)+1),N:String(Math.floor(rnd()*3)),risk_36m:risk,time_months:time,event:eventTime<=censor?'1':'0',split:i%5===0?'calibration':'evaluation'};
+  });
+}
+
+test('external audit CSV parser supports quoted commas and escaped quotes',()=>{
+  assert.deepEqual(parseCsv('a,b\n"A, B","Say ""yes"""'),[{a:'A, B',b:'Say "yes"'}]);
+});
+
+test('horizon labeler excludes censoring before the outcome horizon',()=>{
+  assert.equal(knownHorizonLabel({time_months:'10',event:'0'},'time_months','event',36),null);
+  assert.equal(knownHorizonLabel({time_months:'40',event:'0'},'time_months','event',36),0);
+  assert.equal(knownHorizonLabel({time_months:'20',event:'1'},'time_months','event',36),1);
+});
+
+test('IPCW subgroup audit reports time-dependent discrimination and calibration',()=>{
+  const r=auditSurvivalSubgroups(rows(),{riskCol:'risk_36m',timeCol:'time_months',eventCol:'event',groupCol:'ER',clusterCol:'site',horizon:36,minN:30,minEvents:5,minNonevents:5,dcaThreshold:.1,bootstrapReplicates:100,minClusters:8});
+  const supported=r.groups.filter(g=>g.status==='SUPPORTED_FOR_DESCRIPTIVE_AUDIT');
+  assert.ok(supported.length>=2);
+  assert.ok(Number.isFinite(supported[0].metrics.td_auc));
+  assert.ok(Number.isFinite(supported[0].metrics.observed_expected_ratio));
+  assert.ok(['COMPLETED','ABSTAIN_BOOTSTRAP_UNSTABLE'].includes(supported[0].cluster_bootstrap.status));
+});
+
+test('cluster intervals abstain with only six centres',()=>{
+  const r=auditSurvivalSubgroups(rows(900,6),{riskCol:'risk_36m',timeCol:'time_months',eventCol:'event',groupCol:'ER',clusterCol:'site',horizon:36,minN:30,minEvents:5,minNonevents:5,dcaThreshold:.1,bootstrapReplicates:25,minClusters:8});
+  const supported=r.groups.filter(g=>g.status==='SUPPORTED_FOR_DESCRIPTIVE_AUDIT');
+  assert.ok(supported.length);
+  assert.equal(supported[0].cluster_bootstrap.status,'ABSTAIN_TOO_FEW_INDEPENDENT_CLUSTERS');
+  assert.deepEqual(supported[0].cluster_bootstrap.intervals_95,{});
+});
+
+test('split conformal fits only on calibration data and evaluates known horizon labels',()=>{
+  const data=rows(1200,10);
+  const c=splitConformal(data,{riskCol:'risk_36m',timeCol:'time_months',eventCol:'event',horizon:36});
+  assert.equal(c.status,'FITTED');
+  assert.ok(c.n_calibration>=50);
+  assert.ok(c.empirical_coverage===null||c.empirical_coverage>=0);
+  assert.ok(c.mean_prediction_set_size>=1);
+});
+
+test('mixed-kernel density estimator reports unseen categories',()=>{
+  const reference=rows(120,10), result=profileDensitySupport(reference,reference.slice(0,3));
+  assert.equal(result.length,3);
+  assert.ok(['SUPPORTED_DENSITY','LOW_TRAINING_DENSITY'].includes(result[0].status));
+  const query={...reference[0],ER:'category-not-in-reference'};
+  assert.equal(profileDensitySupport(reference,[query])[0].status,'UNSEEN_CATEGORY');
+});
