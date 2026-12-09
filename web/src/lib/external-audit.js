@@ -416,6 +416,96 @@ export function auditSurvivalSubgroups(rows, cfg) {
   };
 }
 
+export function approximateSubgroupPrecisionPlan(report, {
+  targetHalfWidth = .05,
+  intraclusterCorrelation = .01,
+  meanClusterSize = 50,
+  confidenceLevel = .95,
+} = {}) {
+  if (!(Number.isFinite(targetHalfWidth) && targetHalfWidth > 0 && targetHalfWidth < .5)) {
+    throw new Error('Target confidence-interval half-width must be between 0 and 0.5.');
+  }
+  if (!(Number.isFinite(intraclusterCorrelation) && intraclusterCorrelation >= 0 && intraclusterCorrelation < 1)) {
+    throw new Error('Intracluster correlation must be in [0,1).');
+  }
+  if (!(Number.isFinite(meanClusterSize) && meanClusterSize >= 1)) {
+    throw new Error('Mean cluster size must be at least one.');
+  }
+  if (!(confidenceLevel > 0 && confidenceLevel < 1)) throw new Error('Confidence level must be between 0 and 1.');
+  const alpha = 1-confidenceLevel;
+  const z = confidenceLevel === .95 ? 1.959963984540054 : normalQuantile(1-alpha/2);
+  // Worst-case Bernoulli variance p(1-p)=0.25 gives a conservative SRS denominator.
+  const simpleRandomPerClass = Math.ceil((z*z*.25)/(targetHalfWidth*targetHalfWidth));
+  const designEffect = 1+(meanClusterSize-1)*intraclusterCorrelation;
+  const requiredEvents = Math.ceil(simpleRandomPerClass*designEffect);
+  const requiredNonevents = requiredEvents;
+  const groups = (report?.groups || []).map(group => {
+    const known = Number(group.known_horizon)||0;
+    const events = Number(group.events)||0;
+    const nonevents = Number(group.nonevents)||0;
+    const knownFraction = group.n>0 ? known/group.n : 0;
+    const eventFraction = known>0 ? events/known : 0;
+    const noneventFraction = known>0 ? nonevents/known : 0;
+    if (!(events>0 && nonevents>0 && known>0 && knownFraction>0)) {
+      return {
+        group:group.group,status:'NOT_ESTIMABLE_NO_KNOWN_EVENTS_OR_NON_EVENTS',
+        current_patients:group.n,current_known_status:known,events,nonevents,
+        required_events:requiredEvents,required_nonevents:requiredNonevents,
+        projected_total_patients:null,additional_patients:null,projected_centres:null,
+      };
+    }
+    const projectedKnown = Math.ceil(Math.max(requiredEvents/eventFraction,requiredNonevents/noneventFraction));
+    const projectedTotal = Math.ceil(projectedKnown/knownFraction);
+    const projectedCentres = Math.ceil(projectedTotal/meanClusterSize);
+    return {
+      group:group.group,
+      status:'APPROXIMATE_BINOMIAL_PRECISION_REFERENCE',
+      current_patients:group.n,current_known_status:known,events,nonevents,
+      required_events:requiredEvents,required_nonevents:requiredNonevents,
+      projected_known_status:projectedKnown,
+      projected_total_patients:projectedTotal,
+      additional_patients:Math.max(0,projectedTotal-group.n),
+      current_centres:group.clusters,
+      projected_centres:projectedCentres,
+      additional_centres:Math.max(0,projectedCentres-(group.clusters||0)),
+      known_status_fraction:knownFraction,
+      observed_event_fraction_among_known:eventFraction,
+    };
+  });
+  return {
+    method:'conservative worst-case binomial margin-of-error planning with design-effect inflation',
+    confidence_level:confidenceLevel,
+    target_half_width:targetHalfWidth,
+    simple_random_per_class:simpleRandomPerClass,
+    required_events:requiredEvents,
+    required_nonevents:requiredNonevents,
+    intracluster_correlation:intraclusterCorrelation,
+    assumed_mean_cluster_size:meanClusterSize,
+    design_effect:designEffect,
+    groups,
+    interpretation:[
+      'Uses the worst-case Bernoulli variance p(1-p)=0.25 for sensitivity/specificity-style proportions.',
+      'Applies a design effect 1 + (mean cluster size - 1) × ICC; both ICC and mean cluster size are operator-supplied assumptions.',
+      'Projects total patients using each group’s observed known-status fraction and event/non-event mix.',
+      'This is an approximate planning reference for unweighted binary proportions. It is not a power calculation, does not guarantee IPCW interval width, and does not replace centre-bootstrap uncertainty or external validation.',
+      'Future event prevalence, censoring, centre heterogeneity, group allocation and data quality may differ from this cohort.',
+    ],
+  };
+}
+
+function normalQuantile(p) {
+  // Acklam inverse-normal approximation; sufficient for planning margins, not inferential p-values.
+  const a=[-39.69683028665376,220.9460984245205,-275.9285104469687,138.3577518672690,-30.66479806614716,2.506628277459239];
+  const b=[-54.47609879822406,161.5858368580409,-155.6989798598866,66.80131188771972,-13.28068155288572];
+  const c=[-0.007784894002430293,-0.3223964580411365,-2.400758277161838,-2.549732539343734,4.374664141464968,2.938163982698783];
+  const d=[0.007784695709041462,0.3224671290700398,2.445134137142996,3.754408661907416];
+  const plow=.02425, phigh=1-plow;
+  if(p<plow){const q=Math.sqrt(-2*Math.log(p));return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1);}
+  if(p>phigh){const q=Math.sqrt(-2*Math.log(1-p));return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1);}
+  const q=p-.5,r=q*q;
+  return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);
+}
+
 export function splitConformal(rows, cfg, alpha = .10, minN = 50, minClass = 10) {
   const calibration = rows.map((row, index) => ({ row, index })).filter(x => String(x.row.split || '').toLowerCase() === 'calibration');
   const evaluation = rows.map((row, index) => ({ row, index })).filter(x => String(x.row.split || '').toLowerCase() === 'evaluation');
