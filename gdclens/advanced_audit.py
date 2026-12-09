@@ -300,3 +300,187 @@ def audit_external_survival_predictions(frame, *, risk_col, time_col="time_month
                 "Cluster bootstrap resamples whole institutions and requires enough independent clusters.",
                 "A held-out declaration is not independently verified.",
                 "Subgroup metrics are audit signals, not a fairness certificate or clinical decision."]}
+
+
+def _weighted_threshold_values(frame, risk_col, time_col, event_col, horizon, threshold):
+    """IPCW confusion metrics for the fixed-horizon estimand."""
+    t = pd.to_numeric(frame[time_col], errors="raise").to_numpy(float)
+    e = pd.to_numeric(frame[event_col], errors="raise").to_numpy(float)
+    p = pd.to_numeric(frame[risk_col], errors="raise").to_numpy(float)
+    if not np.isfinite(t).all() or (t < 0).any() or not np.isin(e, [0, 1]).all():
+        raise ValueError("times must be finite/non-negative and event must be binary")
+    if not np.isfinite(p).all() or ((p < 0) | (p > 1)).any():
+        raise ValueError("predicted risks must be finite and in [0,1]")
+    G = surv.reverse_km(t, e)
+    weights = surv.ipcw_weights(t, e, horizon, G)
+    y = ((e == 1) & (t <= horizon)).astype(int)
+    pred = (p >= threshold).astype(int)
+    tp = float(np.sum(weights * (y == 1) * (pred == 1)))
+    fn = float(np.sum(weights * (y == 1) * (pred == 0)))
+    tn = float(np.sum(weights * (y == 0) * (pred == 0)))
+    fp = float(np.sum(weights * (y == 0) * (pred == 1)))
+    positive = tp + fn
+    negative = tn + fp
+    predicted_positive = tp + fp
+    predicted_negative = tn + fn
+    odds = threshold / (1 - threshold)
+    total = float(len(frame))
+    return {
+        "sensitivity": tp / positive if positive > 0 else np.nan,
+        "specificity": tn / negative if negative > 0 else np.nan,
+        "ppv": tp / predicted_positive if predicted_positive > 0 else np.nan,
+        "npv": tn / predicted_negative if predicted_negative > 0 else np.nan,
+        "net_benefit": (tp - fp * odds) / total,
+        "weighted_tp": tp, "weighted_fp": fp, "weighted_tn": tn, "weighted_fn": fn,
+        "known_horizon": int(np.sum(weights > 0)),
+        "early_censored": int(np.sum(weights == 0)),
+        "events_by_horizon": int(np.sum((e == 1) & (t <= horizon))),
+        "nonevents_by_horizon": int(np.sum(t > horizon)),
+        "censoring_survival_at_horizon": float(G.at(horizon)[0]),
+        "weight_effective_sample_size": float(weights.sum() ** 2 / np.sum(weights ** 2)) if np.sum(weights ** 2) else 0.0,
+    }
+
+
+def _weighted_calibration_slope(frame, risk_col, time_col, event_col, horizon):
+    """Weighted logistic calibration intercept/slope on known horizon outcomes."""
+    from scipy.special import expit
+
+    t = pd.to_numeric(frame[time_col], errors="raise").to_numpy(float)
+    e = pd.to_numeric(frame[event_col], errors="raise").to_numpy(float)
+    p = np.clip(pd.to_numeric(frame[risk_col], errors="raise").to_numpy(float), 1e-6, 1-1e-6)
+    if not np.isfinite(t).all() or (t < 0).any() or not np.isin(e, [0, 1]).all():
+        raise ValueError("invalid time/event columns")
+    if not np.isfinite(p).all() or ((p < 0) | (p > 1)).any():
+        raise ValueError("predicted risks must be in [0,1]")
+    G = surv.reverse_km(t, e)
+    weights = surv.ipcw_weights(t, e, horizon, G)
+    known = weights > 0
+    y = ((e[known] == 1) & (t[known] <= horizon)).astype(float)
+    w = weights[known]
+    z = np.column_stack([np.ones(known.sum()), np.log(p[known] / (1-p[known]))])
+    if len(y) < 4 or len(np.unique(y)) < 2 or np.ptp(z[:, 1]) < 1e-10:
+        return {"status": "NOT_ESTIMABLE", "intercept": None, "slope": None, "iterations": 0}
+    beta = np.array([0.0, 1.0])
+    for iteration in range(1, 101):
+        mu = np.clip(expit(z @ beta), 1e-8, 1-1e-8)
+        grad = z.T @ (w * (y-mu))
+        hess = (z.T * (w*mu*(1-mu))) @ z
+        try:
+            step = np.linalg.solve(hess, grad)
+        except np.linalg.LinAlgError:
+            return {"status": "NOT_ESTIMABLE_SINGULAR", "intercept": None, "slope": None, "iterations": iteration}
+        beta_new = beta + step
+        if not np.isfinite(beta_new).all() or np.max(np.abs(beta_new)) > 50:
+            return {"status": "NOT_ESTIMABLE_UNSTABLE", "intercept": None, "slope": None, "iterations": iteration}
+        beta = beta_new
+        if np.max(np.abs(step)) < 1e-8:
+            return {"status": "ESTIMATED", "intercept": float(beta[0]), "slope": float(beta[1]), "iterations": iteration}
+    return {"status": "NOT_ESTIMABLE_NO_CONVERGENCE", "intercept": None, "slope": None, "iterations": 100}
+
+
+def audit_subgroup_threshold_metrics(frame, *, risk_col, group_columns, time_col="time_months",
+        event_col="event", cluster_col=None, horizon=36, threshold=.10,
+        bootstrap_replicates=500, seed=20261210, include_intersections=True):
+    """Expand subgroup fairness evaluation with IPCW threshold metrics and calibration slope.
+
+    Reports sensitivity, specificity, PPV, NPV and net benefit separately; it does not
+    collapse them into a universal fairness score. Intervals resample whole clusters
+    when a cluster column is supplied, otherwise patients. Fewer than eight clusters
+    are explicitly labelled exploratory rather than silently treated as robust.
+    """
+    if not isinstance(frame, pd.DataFrame) or frame.empty:
+        raise ValueError("frame must be a non-empty DataFrame")
+    if not 0 < threshold < 1 or horizon <= 0:
+        raise ValueError("threshold must be in (0,1) and horizon positive")
+    group_columns = list(dict.fromkeys(group_columns))
+    if not group_columns:
+        raise ValueError("at least one subgroup column is required")
+    required = {risk_col, time_col, event_col, *group_columns}
+    if cluster_col:
+        required.add(cluster_col)
+    missing = sorted(required - set(frame.columns))
+    if missing:
+        raise ValueError(f"missing columns: {missing}")
+    t = pd.to_numeric(frame[time_col], errors="raise").to_numpy(float)
+    e = pd.to_numeric(frame[event_col], errors="raise").to_numpy(float)
+    p = pd.to_numeric(frame[risk_col], errors="raise").to_numpy(float)
+    if not np.isfinite(t).all() or (t < 0).any() or not np.isin(e, [0, 1]).all():
+        raise ValueError("times must be non-negative finite and event binary")
+    if not np.isfinite(p).all() or ((p < 0) | (p > 1)).any():
+        raise ValueError("risks must be probabilities in [0,1]")
+
+    dimensions = [(c,) for c in group_columns]
+    if include_intersections and len(group_columns) > 1:
+        dimensions.extend(combinations(group_columns, 2))
+        if len(group_columns) > 2:
+            dimensions.append(tuple(group_columns))
+    output = []
+    rng = np.random.default_rng(seed)
+    for dim_index, dims in enumerate(dimensions):
+        grouped = frame.groupby(list(dims), dropna=False, sort=True)
+        for values, group in grouped:
+            if not isinstance(values, tuple):
+                values = (values,)
+            label = " | ".join(f"{c}={v}" for c, v in zip(dims, values))
+            try:
+                point = _weighted_threshold_values(group, risk_col, time_col, event_col, horizon, threshold)
+                slope = _weighted_calibration_slope(group, risk_col, time_col, event_col, horizon)
+            except Exception as exc:
+                output.append({"group": label, "columns": list(dims), "n": len(group),
+                               "status": "NOT_ESTIMABLE", "reason": str(exc),
+                               "metrics": None, "calibration": None, "intervals_95": {}})
+                continue
+            n_clusters = int(group[cluster_col].nunique()) if cluster_col else None
+            unit_levels = group[cluster_col].astype(str).unique().tolist() if cluster_col else None
+            source_units = unit_levels if unit_levels is not None else list(range(len(group)))
+            unit_groups = ({x: group[group[cluster_col].astype(str) == x] for x in unit_levels}
+                           if cluster_col else {i: group.iloc[[i]] for i in range(len(group))})
+            boot = {}
+            if len(source_units) > 1 and bootstrap_replicates > 0:
+                for b in range(bootstrap_replicates):
+                    draw = rng.choice(source_units, len(source_units), replace=True)
+                    sample = pd.concat([unit_groups[x] for x in draw], ignore_index=True)
+                    try:
+                        vals = _weighted_threshold_values(sample, risk_col, time_col, event_col, horizon, threshold)
+                        for key in ("sensitivity", "specificity", "ppv", "npv", "net_benefit"):
+                            if np.isfinite(vals[key]):
+                                boot.setdefault(key, []).append(float(vals[key]))
+                    except Exception:
+                        continue
+            intervals = {}
+            for key, values_boot in boot.items():
+                if len(values_boot) >= max(30, int(.7*bootstrap_replicates)):
+                    lo, hi = np.quantile(values_boot, [.025, .975])
+                    intervals[key] = {"lower": float(lo), "upper": float(hi),
+                                      "valid_replicates": len(values_boot)}
+            warnings = []
+            if point["early_censored"]:
+                warnings.append("EARLY_CENSORING_EXCLUDED_WITH_IPCW")
+            if cluster_col and n_clusters < 8:
+                warnings.append("FEWER_THAN_EIGHT_CLUSTERS_INTERVALS_EXPLORATORY")
+            if point["censoring_survival_at_horizon"] < .10:
+                warnings.append("HEAVY_CENSORING_AT_HORIZON")
+            if slope["status"] != "ESTIMATED":
+                warnings.append(slope["status"])
+            output.append({
+                "group": label, "columns": list(dims), "n": int(len(group)),
+                "clusters": n_clusters, "status": "ESTIMATED",
+                "metrics": {k: point[k] for k in ("sensitivity", "specificity", "ppv", "npv", "net_benefit")},
+                "support": {k: point[k] for k in ("known_horizon", "early_censored", "events_by_horizon",
+                                                    "nonevents_by_horizon", "weight_effective_sample_size",
+                                                    "censoring_survival_at_horizon")},
+                "calibration": slope, "intervals_95": intervals, "warnings": warnings,
+            })
+    return {
+        "method": "IPCW fixed-horizon subgroup threshold and calibration audit",
+        "horizon_months": float(horizon), "threshold": float(threshold),
+        "n_rows": int(len(frame)), "group_columns": group_columns,
+        "groups": output,
+        "interpretation": [
+            "All reported threshold metrics use IPCW on records with known horizon status.",
+            "Calibration slope is an IPCW-weighted logistic calibration diagnostic at the selected horizon.",
+            "Intervals resample whole clusters when supplied; with few centres, intervals are exploratory.",
+            "Metrics describe different error/utility trade-offs and must not be collapsed into one fairness score.",
+            "A held-out-centre claim must be established by the data-generation and model-development record, not a checkbox.",
+        ],
+    }

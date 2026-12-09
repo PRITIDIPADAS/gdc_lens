@@ -1,0 +1,122 @@
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from gdclens.research import (
+    aalen_johansen,
+    build_provenance_manifest,
+    focused_conformal_survival_calibration,
+    preflight_survival_csv,
+    run_transport_stress_test,
+)
+
+
+def test_preflight_detects_months_and_reports_early_censoring():
+    csv = (
+        "patient_id,site,time_months,event,risk_36m\n"
+        "P1,A,20,1,0.2\n"
+        "P2,A,12,0,0.3\n"
+        "P3,B,48,0,0.1\n"
+        "P4,B,40,1,0.4\n"
+    )
+    report = preflight_survival_csv(csv, horizon_months=36)
+    assert report["status"] == "READY"
+    assert report["mapping"]["time"] == "time_months"
+    assert report["summary"]["events_by_horizon"] == 1
+    assert report["summary"]["known_horizon_status"] == 3
+    assert report["summary"]["early_censored"] == 1
+    assert report["summary"]["centres"] == 2
+
+
+def test_preflight_requires_explicit_time_unit_when_header_is_ambiguous():
+    report = preflight_survival_csv("duration,event\n12,1\n24,0\n")
+    assert report["status"] == "BLOCKED"
+    assert any("unit is ambiguous" in error for error in report["errors"])
+    fixed = preflight_survival_csv("duration,event\n12,1\n24,0\n", time_unit="months")
+    assert fixed["status"] == "READY"
+
+
+def test_preflight_flags_ambiguous_mapping_and_duplicate_rows():
+    csv = "time_months,os_months,event\n12,1,1\n12,1,1\n"
+    report = preflight_survival_csv(csv)
+    assert report["status"] == "BLOCKED"
+    assert any("More than one possible time" in error for error in report["errors"])
+    report = preflight_survival_csv(csv, column_map={"time": "time_months"})
+    assert report["status"] == "REVIEW"
+    assert report["summary"]["exact_duplicate_rows"] == 1
+
+
+def test_manifest_is_versioned_and_excludes_identifying_configuration():
+    raw = "time_months,event\n12,1\n".encode()
+    manifest = build_provenance_manifest(
+        input_bytes=raw,
+        model_bytes=b"model-v1",
+        model_id="research-model",
+        git_commit="abc123",
+        configuration={"horizon": 36, "patient_id": "MRN-123", "seed": 4},
+        seeds={"bootstrap": 42},
+    )
+    assert manifest["schema"] == "gdclens.provenance.v2"
+    assert len(manifest["input"]["sha256"]) == 64
+    assert len(manifest["model"]["sha256"]) == 64
+    assert "patient_id" not in manifest["configuration"]
+    assert manifest["privacy"]["raw_rows_included"] is False
+    assert json.dumps(manifest)
+
+
+def test_aalen_johansen_keeps_competing_events_in_the_risk_process():
+    # Four people: cause 1 at month 1; cause 2 at month 2; one censored at 3;
+    # one cause 1 at month 4. The CIFs must sum to 1 - event-free survival.
+    result = aalen_johansen(
+        [1, 2, 3, 4],
+        [1, 2, 0, 1],
+        causes=[1, 2],
+        horizons=[1, 2, 4],
+    )
+    at2 = result["cumulative_incidence_at_horizons"]["2.0"]
+    assert np.isclose(at2["1"], 0.25)
+    assert np.isclose(at2["2"], 0.25)
+    final = result["timeline"][-1]
+    cif_sum = sum(final["cumulative_incidence"].values())
+    assert np.isclose(cif_sum, 1-final["event_free_survival"])
+    assert result["censored"] == 1
+
+
+def test_focused_general_right_censoring_conformal_calibration():
+    time = np.array([10, 20, 30, 40, 50, 60], float)
+    event = np.array([1, 1, 1, 0, 1, 0])
+    propensity = np.array([.5, .5, .8, .8, .4, .4])
+    bounds = {
+        .1: np.array([5, 5, 5, 5, 5, 5], float),
+        .2: np.array([15, 15, 15, 15, 15, 15], float),
+        .3: np.array([25, 25, 25, 25, 25, 25], float),
+    }
+    result = focused_conformal_survival_calibration(
+        time, event, propensity, bounds, alpha=.5
+    )
+    assert result["status"] == "CALIBRATED"
+    assert result["selected_tau"] is not None
+    assert result["n_observed_events"] == 4
+    assert result["weight_effective_sample_size"] > 0
+    assert "condition on" in result["validity_interpretation"]
+
+
+def test_focused_conformal_rejects_non_monotone_candidate_bounds():
+    with pytest.raises(ValueError, match="non-decreasing"):
+        focused_conformal_survival_calibration(
+            [1, 2], [1, 1], [.8, .8],
+            {.1: [5, 5], .2: [4, 6]},
+        )
+
+
+def test_transport_stress_test_is_deterministic_and_returns_all_scenarios():
+    kwargs = dict(scenarios=["baseline", "informative_censoring"], n=300,
+                  replicates=12, horizon=36, seed=1234)
+    first = run_transport_stress_test(**kwargs)
+    second = run_transport_stress_test(**kwargs)
+    assert first == second
+    assert first["scenario_count"] == 2
+    assert all("true_population_risk" in x["summary"] for x in first["results"])
+    assert "synthetic" in first["interpretation"][0]
