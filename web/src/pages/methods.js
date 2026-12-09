@@ -18,7 +18,7 @@ const pipeline = () => h('ol', { class: 'steps' }, ...[
   ['Test on a new site', 'Leave one site out, fit on the other five, score the one left out. Six sites give six tests, pooled with a random-effects model.'],
   ['Score with censoring in mind', 'Kaplan-Meier risks, Uno C, censoring-weighted Brier score, calibration level and slope, decision curves. No yes or no labels.'],
   ['Audit every input', 'All 24,624 age, pT, pN and receptor profiles are checked against six rules, such as risk never falling as pN rises.'],
-  ['Attach an evidence passport', 'Each profile gets five lights: support, stability, precision, a held-out check and the rule audit. Any red light withholds the estimate.'],
+  ['Show profile evidence', 'Each profile displays five indicators: support, stability, precision, held-out comparison and model-rule consistency, alongside the model estimate.'],
 ].map(([t, d]) => h('li', {}, h('b', { text: t }), h('span', { class: 'ink2', text: d }))));
 
 function dataSection(res) {
@@ -52,7 +52,7 @@ function modelSection(res, model) {
   return h('div', { class: 'stack' }, h('div', { class: 'cols-2' },
     h('div', { class: 'stack' },
       table(['Term', 'Hazard ratio', '95% interval', 'Coefficient', 'Standard error'], rows, { caption: 'Coefficients of the deployed model', left: [0] }),
-      h('p', { class: 'small ink2', text: 'pT and pN use cumulative steps, so each row is the extra hazard ratio for passing that step. Unknown receptors have wide intervals because few patients are unknown.' })),
+      h('p', { class: 'small ink2', text: 'pT and pN use cumulative steps, so each row is the extra hazard ratio for passing that step. Unknown receptor categories are represented separately; the coefficient table shows their estimated ranges.' })),
     fig),
   h('p', { class: 'ink2', style: { maxWidth: '74ch' }, text: `The model was fitted to ${fmt.int(model.n)} patients with ${fmt.int(model.deaths)} deaths. Its baseline hazard is a step function estimated by the Breslow method, so risk at any horizon is 1 minus exp(−H0(t) × exp(linear predictor)).` }));
 }
@@ -65,7 +65,7 @@ const GLOSSARY = [
   ['Calibration slope', 'Is the spread of predicted risks right?', 'Separates a shifted level from a wrong spread.'],
   ['Decision curve', 'Net benefit of acting on the model at a given threshold.', 'Compared with acting on everyone or no one, with Kaplan-Meier inside each group.'],
   ['Local factor', 'One number that rescales the risks for a hospital.', 'Observed over expected deaths with an exact interval. Works when follow-up is short.'],
-  ['Evidence passport', 'Is there enough evidence behind this profile?', 'Five checks with thresholds fixed in the analysis plan before the results were seen.'],
+  ['Profile evidence indicators', 'How does this profile compare with the pre-specified evidence ranges?', 'Five measured indicators, each with its value and reference boundaries.'],
 ];
 
 function verifyPanel(res, model) {
@@ -92,9 +92,9 @@ function verifyPanel(res, model) {
 function auditSection(res, model) {
   const s = res.audit.summary;
   return h('div', { class: 'stack' },
-    h('p', { style: { maxWidth: '74ch' }, text: `Every combination of age (20 to 95), pT, pN and the three receptors, ${fmt.int(s.profiles)} in all, was scored and checked against six rules. ${fmt.int(s.all_rules_pass)} profiles pass every rule. The ${fmt.int(s.hr.n_fail)} that do not are all rare extremes whose hazard ratio against the reference profile is beyond 50 or below 1 in 50; their estimates are accompanied by the profile-level evidence indicators.` }),
-    table(['Rule', 'Profiles failing'], Object.keys(RULE_TEXT).map(k => [RULE_TEXT[k], fmt.int(s[k].n_fail)]), { caption: 'Audit rules and failures', left: [0] }),
-    h('p', { class: 'small ink2', style: { maxWidth: '74ch' }, text: 'The advisory rule fails for many profiles because the unknown-receptor level has its own coefficient, estimated from few patients. It is shown on the Predict page, not enforced.' }),
+    h('p', { style: { maxWidth: '74ch' }, text: `Every combination of age (20 to 95), pT, pN and the three receptors (${fmt.int(s.profiles)} profiles) was evaluated against six pre-specified model criteria. ${fmt.int(s.all_rules_pass)} profiles are within all six ranges. The remaining profiles are concentrated at rare extremes, including hazard ratios outside the 1/50 to 50 reference range; the Predict page displays their model estimates with the corresponding indicator values.` }),
+    table(['Model criterion', 'Profiles outside criterion'], Object.keys(RULE_TEXT).map(k => [RULE_TEXT[k], fmt.int(s[k].n_fail)]), { caption: 'Exhaustive profile criteria', left: [0] }),
+    h('p', { class: 'small ink2', style: { maxWidth: '74ch' }, text: 'Unknown-receptor categories have their own fitted coefficients. Their estimates are included in the exhaustive audit and displayed in the Predict page.' }),
     h('h3', { text: 'Check it yourself' }),
     h('p', { class: 'ink2', style: { maxWidth: '74ch' }, text: 'The coefficients and baseline hazard ship with this page. The button below scores every profile from them and compares the audit with the one produced by the Python code.' }),
     verifyPanel(res, model));
@@ -116,7 +116,7 @@ const LIMITS = [
 ];
 
 const DEVIATIONS = [
-  ['1', 'Age effect made monotone from age 45', 'Yes'], ['2', 'Minimum set size for the reassurance rule raised from 100 to 250', 'Yes'], ['3', 'Passport bootstrap: 100 refits in validation, 300 in the shipped table', 'No, compute budget'],
+  ['1', 'Age effect made monotone from age 45', 'Yes'], ['2', 'Minimum set size for the 5% target-risk threshold raised from 100 to 250', 'Yes'], ['3', 'Passport bootstrap: 100 refits in validation, 300 in the shipped table', 'No, compute budget'],
   ['4', 'Exploratory analyses added or dropped', 'Partly'], ['5', 'Sensitivity grid for the rule threshold (7.5% and 10%)', 'Yes'],
   ['6', 'External-model IPCW fairness, cluster bootstrap, density support and split-conformal extension', 'Yes, new exploratory extension'],
 ];
