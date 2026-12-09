@@ -305,7 +305,7 @@ await test('research lab: local preflight, survival methods, fairness, stress an
   let state=20261210;
   const rnd=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
   const pick=a=>a[Math.floor(rnd()*a.length)];
-  const rows=['patient_id,site,age,ER,stage,risk_36m,time_months,event,cause,p_event_observed,lpb_10,lpb_20,lpb_30'];
+  const rows=['patient_id,site,age,T,N,ER,stage,risk_36m,time_months,event,cause,p_event_observed,lpb_10,lpb_20,lpb_30'];
   for(let i=0;i<1200;i++){
     const age=30+Math.floor(rnd()*55),er=pick(['pos','pos','pos','neg']),stage=pick(['I','II','III']);
     const risk=Math.min(.9,Math.max(.02,.08+.002*(age-40)+(stage==='III'?.18:stage==='II'?.07:0)+(er==='neg'?.05:0)));
@@ -314,7 +314,7 @@ await test('research lab: local preflight, survival methods, fairness, stress an
     const time=Math.min(eventTime,censor),event=eventTime<=censor?1:0;
     const cause=event?pick(['breast_cancer','other_cause']):'';
     const propensity=(.62+.3*rnd()).toFixed(4);
-    rows.push(['P-'+i,'Centre-'+(i%10),age,er,stage,risk.toFixed(5),time.toFixed(3),event,cause,propensity,8,14,20].join(','));
+    rows.push(['P-'+i,'Centre-'+(i%10),age,1+(i%3),i%4,er,stage,risk.toFixed(5),time.toFixed(3),event,cause,propensity,8,14,20].join(','));
   }
   await page.locator('#research-file').setInputFiles({
     name:'synthetic-research.csv',mimeType:'text/csv',buffer:Buffer.from(rows.join('\n')),
@@ -326,6 +326,9 @@ await test('research lab: local preflight, survival methods, fairness, stress an
 
   await page.getByRole('button',{name:'Calculate cumulative incidence'}).click();
   await page.waitForSelector('#research-competing-risks');
+  await page.locator('#r-cause-covariates').fill('age,T,N');
+  await page.getByRole('button',{name:'Fit cause-specific Cox models'}).click();
+  await page.waitForSelector('#research-cause-specific-cox');
   await page.getByRole('button',{name:'Calibrate survival lower bounds'}).click();
   await page.waitForSelector('#research-survival-conformal');
   await page.getByRole('button',{name:'Run subgroup fairness audit'}).click();
@@ -343,7 +346,8 @@ await test('research lab: local preflight, survival methods, fairness, stress an
   ]);
   const jsonPath=await jsonDownload.path();
   const report=JSON.parse(fs.readFileSync(jsonPath,'utf8'));
-  assert.equal(report.schema,'gdclens.research_report.v2');
+  assert.equal(report.schema,'gdclens.research_report.v3');
+  assert.ok(report.cause_specific_cox.results.length>=2);
   assert.ok(report.provenance.input.sha256);
   assert.ok(report.provenance.model.bundled_reference.sha256);
   assert.equal(report.provenance.model.audited_model_artifact_sha256,null);
@@ -357,7 +361,7 @@ await test('research lab: local preflight, survival methods, fairness, stress an
   ]);
   const htmlPath=await htmlDownload.path();
   const html=fs.readFileSync(htmlPath,'utf8');
-  assert.ok(html.includes('gdclens.research_report.v2'));
+  assert.ok(html.includes('gdclens.research_report.v3'));
   assert.ok(!html.includes('P-0'),'patient rows are not embedded in HTML');
 });
 
