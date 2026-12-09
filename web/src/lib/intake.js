@@ -92,6 +92,7 @@ export function sharedCsvPreflight(rows, options = {}) {
   const seen = new Set();
   let duplicates = 0, eventsByHorizon = 0, earlyCensored = 0, knownHorizon = 0;
   const validTimes = [], centres = new Set(), knownGroups = Object.fromEntries(groups.map(group => [group, new Set()]));
+  const missingGroupRows = Object.fromEntries(groups.map(group => [group, 0]));
   const aggregateMarkers = headers.filter(header => /^(n_?patients|patient_?count|sample_?size|mean_|median_|sd_|se_|ci_|lower_|upper_|rate_|proportion_)/i.test(header));
   const patientLike = Boolean(patientId || (age && T && N));
   const summaryLike = aggregateMarkers.length >= 2 && !patientLike;
@@ -135,7 +136,11 @@ export function sharedCsvPreflight(rows, options = {}) {
     if (T && !categoryValue(row[T], 'T')) invalidT++;
     if (N && !categoryValue(row[N], 'N')) invalidN++;
     if (site && String(row[site] ?? '').trim()) centres.add(String(row[site]).trim());
-    for (const group of groups) if (String(row[group] ?? '').trim()) knownGroups[group].add(String(row[group]).trim());
+    for (const group of groups) {
+      const value = String(row[group] ?? '').trim();
+      if (value) knownGroups[group].add(value);
+      else missingGroupRows[group]++;
+    }
   }
 
   if (missingTime || invalidTime) errors.push((missingTime + invalidTime) + ' rows have missing, nonnumeric or negative follow-up time.');
@@ -151,8 +156,15 @@ export function sharedCsvPreflight(rows, options = {}) {
   if (invalidAge) warnings.push(invalidAge + ' rows have missing or nonnumeric age values.');
   if (invalidT) warnings.push(invalidT + ' rows have unrecognized pT categories.');
   if (invalidN) warnings.push(invalidN + ' rows have unrecognized pN categories.');
+  for (const [group, count] of Object.entries(missingGroupRows)) {
+    if (count) errors.push(count + ' rows have missing values in the selected subgroup column "' + group + '". Resolve missing subgroup values or remove this dimension before the audit.');
+  }
 
-  const directIdentifiers = headers.filter(header => /(patientname|fullname|email|phone|address|dob|birthdate|mrn|medicalrecordnumber|nationalid|passport)/i.test(token(header)));
+  const directIdentifiers = headers.filter(header => {
+    const name = token(header);
+    return ['name','firstname','lastname','givenname','familyname','surname'].includes(name)
+      || /(patientname|fullname|email|phone|address|dob|birthdate|mrn|medicalrecordnumber|nationalid|passport)/i.test(name);
+  });
   if (directIdentifiers.length) warnings.push('Possible direct-identifier columns are present (' + directIdentifiers.join(', ') + '). Remove them before using a governed research dataset; this app does not transmit the file.');
 
   const dictionary = Object.entries(mapping).filter(([,column]) => column).map(([field,column]) => ({
@@ -185,6 +197,7 @@ export function sharedCsvPreflight(rows, options = {}) {
       centres: site ? centres.size : null,
       subgroup_columns: groups.length,
       subgroup_levels: groupsSummary,
+      subgroup_missing_rows: missingGroupRows,
       exact_duplicate_rows: duplicates,
       summary_like: summaryLike,
     },
