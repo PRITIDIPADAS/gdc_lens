@@ -95,6 +95,8 @@ await test('cross-page portfolio report collects aggregate Overview and Evidence
   await page.getByRole('heading', { name: /Does a breast-cancer prognosis model hold up/i }).waitFor();
   await go(page, 'evidence');
   await page.getByRole('heading', { name: 'What the evidence shows', level: 1 }).waitFor();
+  await go(page, 'labels');
+  await page.getByRole('heading', { name: 'How labels mislead when follow-up is short', level: 1 }).waitFor();
   await go(page, 'research');
   await page.getByRole('heading', { name: 'Cross-page research report', level: 2 }).waitFor();
   const summary = page.locator('#portfolio-summary');
@@ -117,7 +119,7 @@ await test('cross-page portfolio report collects aggregate Overview and Evidence
   assert.equal(evidenceSection.aggregate_tables.held_out_site_discrimination.rows.length,6);
   assert.ok(report.results.find(x=>x.id==='labels').aggregate_tables.censoring_label_bias.rows.length>=2);
   assert.equal(report.run_manifest_schema,'gdclens.run_manifest.v1');
-  assert.equal(report.manifest_coverage.sections_with_manifest,2);
+  assert.equal(report.manifest_coverage.sections_with_manifest,3);
   assert.ok(report.results.every(x=>x.run_manifest?.schema==='gdclens.run_manifest.v1'));
   assert.equal(report.results[0].run_manifest.software.app_version,'1.1.0');
   assert.equal(report.results[0].run_manifest.software.dependency_versions.vite,'5.4.21');
