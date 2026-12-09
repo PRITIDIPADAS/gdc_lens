@@ -73,15 +73,13 @@ The model-contribution panel is a decomposition of the fitted equation. It is no
 
 **A. Guided data intake and cohort preflight — implemented in Research Lab.**
 
-The Research Lab now infers unique field aliases, lets the analyst map columns, requires a time unit where it cannot be inferred, validates event coding and risk/observation-propensity bounds, identifies duplicates, and reports known-horizon status, early censoring, follow-up, centre counts and a data dictionary. Ambiguous required fields block analysis; optional ambiguous fields remain explicit choices. Patient-level records remain in browser memory and are not written into the report.
-
-Remaining integration: reuse this common preflight component in the separate Hospital and Fairness imports, and add explicit detection of summary-level versus patient-level files.
+The Research Lab now infers unique field aliases, lets the analyst map columns, requires a time unit where it cannot be inferred, validates event coding and risk/observation-propensity bounds, identifies duplicates, and reports known-horizon status, early censoring, follow-up, centre counts and a data dictionary. The shared intake module is now also used before the Hospital and Fairness analyses. It applies the same time/event/risk/propensity checks, checks selected subgroup fields, flags duplicate rows and possible direct-identifier headers, and blocks files that look like aggregate summary tables rather than patient-level observations. The Hospital page retains its model-specific age/pT/pN and eligibility parser as a second validation layer; the Fairness page retains its full subgroup-audit checks. The shared intake returns aggregate metadata only and does not carry source patient rows into the portfolio export.
 
 **B. Versioned provenance — implemented for Research Lab runs.**
 
 The report manifest contains the exact uploaded byte length and SHA-256, application version, Git commit where the build supplies it, configuration and mappings, metric definitions, seeds, runtime details, bundled reference-model checksum and privacy fields. The external model identifier is explicitly operator-entered; its artifact checksum is left null when the artifact was not supplied. A hash is not anonymisation or proof of source authenticity.
 
-Remaining integration: converge the separate Hospital and Fairness manifest formats on one schema and include complete package versions for every execution environment.
+Remaining integration: the Research Lab, Hospital and Fairness manifests remain page-specific. The portfolio report provides a shared aggregate index but is not yet a complete unified provenance manifest or a lockfile for every runtime.
 
 **C. Site and subgroup calibration atlas — partial.**
 
@@ -99,7 +97,7 @@ Remaining work: side-by-side profile comparison and a downloadable explanation s
 
 Research Lab exports a versioned JSON report, print-ready HTML (print/save as PDF through the browser), metrics CSV and data dictionary CSV. The report is built from the Research Lab analysis result object and excludes patient rows and direct identifiers.
 
-Remaining work: one cross-page portfolio report that collects verified results from Overview, Evidence, Predictor, Hospital and Fairness; include profile explanations and exportable charts/tables. A server-side or generated binary PDF is not part of this static-browser implementation.
+Implemented: a cross-page aggregate portfolio report collects the judge-facing Overview, held-out Evidence metrics, completed Hospital results, Fairness audit summaries and a Research Lab run summary. Each tool records an aggregate snapshot in the current browser tab session; the Research page assembles JSON, print-ready HTML and metrics CSV exports and lists the included sections. Users can refresh or clear the portfolio. Uploaded source data, patient-level rows, identifiers and Predictor profile inputs are intentionally excluded; profile inputs are not silently stored. The portfolio currently summarises key metrics and notes rather than embedding every original chart or all underlying tables. A server-side or generated binary PDF is not part of this static-browser implementation.
 
 ### P1 — Research-grade transportability and fairness
 
