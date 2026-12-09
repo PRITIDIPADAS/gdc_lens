@@ -205,21 +205,21 @@ function ruleSection(res) {
   const prim = res.rule_eval.filter(r => r.spec === 'primary' && r.update === 'none');
   const rows = SITES.map(s => prim.find(r => r.site === s)).map(r => ({
     label: SITE_NAME[r.site], est: r.km, lo: r.deaths > 0 ? r.lo : null, hi: r.deaths > 0 ? r.hi : null, color: SERIES[0],
-    right: `${fmt.pct(r.km, 1)}, ${fmt.int(r.deaths)} of ${fmt.int(r.n)}`, tipRows: [{ value: `threshold ${fmt.pct(r.lam, 1)}, ${fmt.pct(r.coverage)} of the site reassured`, name: '' }] }));
+    right: `${fmt.pct(r.km, 1)}, ${fmt.int(r.deaths)} of ${fmt.int(r.n)}`, tipRows: [{ value: `threshold ${fmt.pct(r.lam, 1)}, ${fmt.pct(r.coverage)} of the site below threshold`, name: '' }] }));
   const count = (spec, upd) => { const x = res.rule_eval.filter(r => r.spec === spec && r.update === upd && r.lam != null && r.km != null); return { n: x.length, ok: x.filter(r => r.km <= r.alpha).length }; };
   const lines = [['Primary: at most 5%, minimum 250 patients', 'primary'], ['Pre-specified minimum of 100 patients', 'original_min_n'], ['Sensitivity: at most 7.5%', 'sens_7.5'], ['Sensitivity: at most 10%', 'sens_10']];
   const cell = c => (c.n === 6 ? `${c.ok} of 6` : c.n ? `${c.ok} of ${c.n} (a threshold exists in ${c.n} of 6 folds)` : 'not run');
   const tb = lines.map(([name, spec]) => [name, cell(count(spec, 'none')), cell(count(spec, 'kappa100'))]);
   return h('div', { class: 'stack' },
     figure({
-      title: 'Observed 3-year mortality among reassured patients, per held-out site',
+      title: 'Observed 3-year mortality among patients below the selected risk threshold',
       legend: [{ name: 'Observed mortality', color: SERIES[0] }],
-      caption: 'At each site the threshold on predicted risk was chosen using only the other five sites. Patients at or below it are the reassured group. The line marks the 5% target. A site with no deaths among reassured patients has no interval to show.',
-      draw: (host, w) => forest(host, w, { rows, xdomain: [0, 0.14], ref: 0.05, refLabel: '5% target', xlabel: 'Observed 3-year mortality (Kaplan-Meier)', format: v => fmt.pct(v, 0), fmtEst: v => fmt.pct(v, 0), labelWidth: 170, rightWidth: 200, aria: 'Reassurance rule, observed mortality' }),
-      table: () => ({ head: ['Site', 'Threshold', 'Share reassured', 'Reassured patients', 'Deaths', 'Observed'], rows: prim.map(r => [SITE_NAME[r.site], fmt.pct(r.lam, 1), fmt.pct(r.coverage), fmt.int(r.n), fmt.int(r.deaths), fmt.pct(r.km, 1)]) }),
+      caption: 'At each site the threshold on predicted risk was chosen using only the other five sites. Patients at or below the selected risk threshold form the comparison group. The reference line marks the 5% target. Sites with no observed events in this group have no event-risk interval.',
+      draw: (host, w) => forest(host, w, { rows, xdomain: [0, 0.14], ref: 0.05, refLabel: '5% target', xlabel: 'Observed 3-year mortality (Kaplan-Meier)', format: v => fmt.pct(v, 0), fmtEst: v => fmt.pct(v, 0), labelWidth: 170, rightWidth: 200, aria: 'Observed mortality among patients below the selected threshold' }),
+      table: () => ({ head: ['Site', 'Threshold', 'Share below threshold', 'Patients below threshold', 'Deaths', 'Observed'], rows: prim.map(r => [SITE_NAME[r.site], fmt.pct(r.lam, 1), fmt.pct(r.coverage), fmt.int(r.n), fmt.int(r.deaths), fmt.pct(r.km, 1)]) }),
     }),
-    table(['Specification', 'Sites at or below target, pooled model', 'After a local factor from 100 patients'], tb, { caption: 'Reassurance rule across specifications', left: [0] }),
-    h('p', { class: 'small ink2', text: 'The pre-specified minimum of 100 patients leaves no certifiable threshold in most folds, because 100 patients usually include enough deaths to push the upper limit above 5%. The headline uses 250 and the change is listed in the deviation log.' }));
+    table(['Specification', 'Sites at or below target, pooled model', 'After a local factor from 100 patients'], tb, { caption: 'Target-risk threshold across specifications', left: [0] }),
+    h('p', { class: 'small ink2', text: 'The 100-patient minimum did not yield a threshold in four of six folds. The primary analysis uses the 250-patient minimum recorded in the deviation log.' }));
 }
 
 // ---------- decision curve (exploratory) ----------
@@ -297,8 +297,8 @@ export async function render(root) {
     section('transport', 'Ranking patients transports', 'Held-out discrimination is similar at every site and does not need the flexible learners.', discrimination(res)),
     section('calibration', 'The level of risk does not transport', 'The same model predicts about twice the observed deaths in TCGA and too few in two METABRIC cohorts.', calibration(res)),
     section('recal', 'One local factor helps only where it is needed', 'Re-estimating a single factor from a hospital’s own follow-up reduced error in the two sites where the model was off, and added noise in the sites where it was already close.', recalibration(res)),
-    section('passport', 'The evidence checks describe support, not accuracy', 'The checks tell a reader how much evidence exists for a profile. In held-out sites they did not separate well-calibrated profiles from badly calibrated ones.', passport(res)),
-    section('rule', 'A reassurance threshold chosen elsewhere', 'A threshold on predicted risk, chosen without the held-out site, kept the observed 3-year mortality of reassured patients at or below 5% in five of six sites. These are point estimates: intervals reach above 5% wherever few patients were reassured.', ruleSection(res)),
+    section('passport', 'Profile evidence bands and site calibration', 'This analysis compares calibration gaps across profiles grouped by their pre-specified evidence indicators. The band labels and permutation comparisons are shown with the site-level estimates.', passport(res)),
+    section('rule', 'The 5% target-risk threshold across held-out sites', 'The threshold is selected using the other five sites and evaluated on the held-out site. The chart shows observed mortality among patients whose predicted risk is at or below that threshold.', ruleSection(res)),
     section('decision', 'Decision curves', 'Exploratory.', decision(res)),
     section('exploratory', 'Exploratory checks', 'None of these changes the deployed model. They are here so the limits are visible.', exploratory(res))));
 }
