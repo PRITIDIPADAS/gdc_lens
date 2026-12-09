@@ -83,6 +83,9 @@ await test('every page loads with one heading and no errors', async page => {
 await test('predict: inputs update the estimate and the address', async page => {
   await go(page, 'predict');
   await page.waitForSelector('.verdict');
+  assert.equal(await page.locator('.impact-panel').count(), 1, 'exact model explanation panel is present');
+  assert.ok((await page.locator('.impact-panel').innerText()).includes('Exact model decomposition'));
+  assert.ok((await page.locator('.est-big').first().innerText()).length > 0, 'numeric model estimate is displayed with profile evidence');
   await radio(page, 'Tumour size', 3).click();
   await radio(page, 'Lymph nodes', 2).click();
   assert.match(await hash(page), /T=3/); assert.match(await hash(page), /N=2/);
@@ -169,7 +172,9 @@ await test('external fairness: synthetic predictions render intersectional calib
   await page.waitForSelector('#fairness-results h2:has-text("External model evaluation")', { timeout: 60000 });
   assert.ok(await page.locator('#fairness-results table').count() >= 1, 'subgroup metric table visible');
   assert.ok(await page.locator('#fairness-calibration table').count() >= 1, 'risk-bin calibration table visible');
+  assert.equal(await page.locator('#fairness-calibration figure.fig').count(), 1, 'predicted-versus-observed calibration plot visible');
   assert.ok(await page.locator('#fairness-conformal').innerText().then(t => t.includes('Observed coverage')), 'conformal coverage is visible');
+  assert.ok(await page.locator('#fairness-manifest').innerText().then(t => t.includes('SHA-256')), 'reproducibility manifest is visible');
   const [rowDownload] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Download row-level prediction sets")')]);
   assert.equal(rowDownload.suggestedFilename(), 'gdc_lens_conformal_prediction_sets.csv');
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Download complete JSON report")')]);
@@ -180,6 +185,8 @@ await test('external fairness: synthetic predictions render intersectional calib
   assert.ok(report.report.group_columns.includes('age_band'));
   assert.ok(report.report.groups.some(g => g.columns.length === 2), 'pairwise subgroup intersection calculated');
   assert.ok(report.conformal.prediction_sets.length > 0, 'row-level conformal records exported');
+  assert.match(report.manifest.input.sha256, /^[a-f0-9]{64}$/, 'manifest includes SHA-256 input fingerprint');
+  assert.equal(report.manifest.input.row_count, 900);
 });
 
 await test('live GDC: reads the records and compares with the snapshot', async page => {
