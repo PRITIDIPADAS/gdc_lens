@@ -61,7 +61,7 @@ export async function render(root) {
       h('div',{class:'stack'},h('b',{text:'Censoring-aware conformal lower bounds'}),h('p',{class:'small ink2',text:'Focused general-right-censoring calibration. Requires out-of-sample observation propensities and candidate bounds from a separately trained survival model.'}),h('button',{class:'btn',type:'button',text:'Calibrate survival lower bounds',onclick:runConformal})),
       h('div',{class:'stack'},h('b',{text:'Subgroup threshold fairness'}),h('p',{class:'small ink2',text:'IPCW sensitivity, specificity, PPV, NPV, net benefit and cluster-resampled intervals.'}),h('button',{class:'btn',type:'button',text:'Run subgroup fairness audit',onclick:runFairness})),
       h('div',{class:'stack'},h('b',{text:'Deterministic transport stress lab'}),h('p',{class:'small ink2',text:'Known-truth synthetic stress scenarios for censoring, case mix, baseline hazard, centre effects, informative censoring and missingness.'}),h('div',{class:'grid2'},field('Simulation N','r-stress-n','600','number'),field('Replicates','r-stress-reps','30','number'),field('Seed','r-stress-seed','20261210','number')),h('button',{class:'btn',type:'button',text:'Run deterministic stress test',onclick:runStress}))),
-    note('Synthetic stress results are software and method checks. They are not patient evidence, external validation or a substitute for prospective study.')
+    note('Synthetic stress results are software and method checks. They are not patient evidence, external validation or a substitute for prospective study. Missing subgroup values are retained as a separate Missing / not reported category during threshold fairness analysis.')
   );
 
   const portfolioSummary=h('div',{id:'portfolio-summary',class:'stack'});
@@ -288,7 +288,13 @@ export async function render(root) {
       const records=requireReady(),groups=selected('r-groups').split(',').map(x=>x.trim()).filter(Boolean);
       const riskColumn=selected('r-risk')||preflight.mapping.risk;
       if(!riskColumn)throw new Error('Select a predicted-risk column for threshold fairness.');
-      fairness=ipcwThresholdAudit(records,{riskCol:riskColumn,timeCol:'__time',eventCol:'__event',groupCols:groups,clusterCol:selected('r-site')||preflight.mapping.site||null,horizon:number('r-horizon',36),threshold:number('r-threshold',.1),bootstrapReplicates:number('r-fair-bootstrap',100),seed:number('r-stress-seed',20261210)});
+      const missingGroupLabel='Missing / not reported';
+      const fairnessRecords=records.map(row=>{
+        const copy={...row};
+        for(const column of groups) if(!String(copy[column]??'').trim()) copy[column]=missingGroupLabel;
+        return copy;
+      });
+      fairness=ipcwThresholdAudit(fairnessRecords,{riskCol:riskColumn,timeCol:'__time',eventCol:'__event',groupCols:groups,clusterCol:selected('r-site')||preflight.mapping.site||null,horizon:number('r-horizon',36),threshold:number('r-threshold',.1),bootstrapReplicates:number('r-fair-bootstrap',100),seed:number('r-stress-seed',20261210)});
       updateReport();
       output.append(section('research-fairness-thresholds','Expanded subgroup fairness','IPCW threshold metrics, with each trade-off shown separately.',
         table(['Subgroup','N','Events','Known non-events','Sensitivity','Sens. 95% CI','Specificity','Spec. 95% CI','PPV','PPV 95% CI','NPV','NPV 95% CI','Net benefit','Calibration slope','Slope 95% CI','Warning'],fairness.groups.map(g=>{
