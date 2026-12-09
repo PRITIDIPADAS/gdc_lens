@@ -784,6 +784,10 @@ await test('responsive geometry: no visible text collisions or control overlap a
           if (!node.textContent.trim()) continue;
           const parent = node.parentElement;
           if (!parent || parent.closest('svg, .tip, [hidden], .visually-hidden, script, style')) continue;
+          const closedDetails = parent.closest('details:not([open])');
+          if (closedDetails && !parent.closest('summary')) continue;
+          const computed = getComputedStyle(parent);
+          if (computed.display === 'none' || computed.visibility === 'hidden') continue;
           const range = document.createRange();
           range.selectNodeContents(node);
           for (const rect of range.getClientRects()) {
