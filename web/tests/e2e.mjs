@@ -185,6 +185,7 @@ await test('external fairness: synthetic predictions render intersectional calib
   assert.ok(await page.locator('#fairness-density table').count() >= 1, 'feature-level training/evaluation shift table visible');
   assert.ok(await page.locator('#fairness-conformal').innerText().then(t => t.includes('Observed coverage')), 'conformal coverage is visible');
   assert.ok(await page.locator('#fairness-manifest').innerText().then(t => t.includes('SHA-256')), 'reproducibility manifest is visible');
+  assert.ok(await page.locator('#fairness-manifest').innerText().then(t => t.includes('Training-reference SHA-256')), 'training reference fingerprint is visible');
   const [rowDownload] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Download row-level prediction sets")')]);
   assert.equal(rowDownload.suggestedFilename(), 'gdc_lens_conformal_prediction_sets.csv');
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Download complete JSON report")')]);
@@ -198,6 +199,8 @@ await test('external fairness: synthetic predictions render intersectional calib
   fs.rmSync(referenceFile, { force: true });
   assert.match(report.manifest.input.sha256, /^[a-f0-9]{64}$/, 'manifest includes SHA-256 input fingerprint');
   assert.equal(report.manifest.input.row_count, 900);
+  assert.match(report.manifest.input.training_reference.sha256, /^[a-f0-9]{64}$/, 'manifest includes the training-reference fingerprint');
+  assert.equal(report.manifest.input.training_reference.row_count, 120);
   assert.equal(report.feature_shift.features.length, 6, 'age and five categorical feature shifts are exported');
 });
 
