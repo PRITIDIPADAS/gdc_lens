@@ -683,3 +683,6 @@ blockquote.quote p.use { font-family: var(--font-ui); font-size: 13px; line-heig
   body { background:#fff; color:#1d241e; }
   .wrap { max-width:none; }
 }
+
+/* Predictor's results index points to dynamic result groups after each profile update. */
+#predict-profile-evidence,#predict-risk-estimate,#predict-evidence-indicators,#predict-feature-contributions,#predict-profile-comparison,#predict-one-variable-scenarios,#predict-survival-curve,#predict-risk-threshold{scroll-margin-top:16px}
