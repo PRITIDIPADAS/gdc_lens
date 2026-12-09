@@ -79,11 +79,11 @@ The Research Lab now infers unique field aliases, lets the analyst map columns, 
 
 The common `gdclens.run_manifest.v1` schema is attached to Overview, Predictor (only after explicit opt-in), Evidence, Label Audit, Hospital, Fairness, Live GDC, Research Lab and Methods snapshots. It records the app version, Git commit when injected by CI, exact lockfile-resolved browser dependency versions and build Node version, runtime/browser, source type, row/byte counts and SHA-256 when available, model identifier, model checksums only when the artefact is actually supplied, analysis configuration and explicit privacy attestations. Research Lab and Fairness also retain their richer analysis-specific manifests. SHA-256 is a reproducibility fingerprint, not anonymisation, authenticity proof or a substitute for data governance.
 
-**C. Site and subgroup calibration atlas — partial.**
+**C. Site and subgroup calibration atlas — source-context schema implemented; detailed cross-page atlas remains partial.**
 
-Existing Evidence and Fairness pages show held-out site performance, risk-bin calibration and intersectional subgroup estimates. Research Lab adds threshold metrics and calibration intercept/slope diagnostics with uncertainty where estimable.
+Evidence and Fairness continue to calculate their own site and subgroup result objects. The cross-page portfolio now normalises their context through `gdclens.evaluation_summary.v1` and shows a Research-page evaluation atlas with model identity, target population, endpoint, horizon, validation design, censoring method and aggregate estimates. Overview, held-out Evidence, Label Audit, Hospital, external-model Fairness and live-GDC snapshots can each contribute a separate source-specific summary. The atlas deliberately keeps their estimates in separate rows and does not pool unlike populations, models or estimands.
 
-Remaining work: unify the static six-site Evidence results and user-supplied external Fairness results under a single cross-page site/subgroup result schema, so they can be compared and exported without conflating distinct cohorts, model versions or estimands. The external Fairness page already provides subgroup calibration bins and decision curves; the six-site Evidence page already provides pooled and prediction-interval views.
+Remaining work: align the full site-level and subgroup-level calibration-bin/uncertainty result structures and their downloadable tables without collapsing the distinction between internal leave-one-site-out validation and user-supplied external predictions. SVG/chart attachments and user-uploaded subgroup tables remain excluded from the portfolio.
 
 **D. Scenario comparison — one-variable-at-a-time Predictor implemented.**
 
