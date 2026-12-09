@@ -1,0 +1,21 @@
+{
+  "id": "./",
+  "name": "GDC Lens — Breast Cancer Model Research Workbench",
+  "short_name": "GDC Lens",
+  "description": "Browser-first research workspace for prognosis model exploration, cross-cohort evidence, calibration and subgroup auditing.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f4f5fa",
+  "theme_color": "#c6285f",
+  "categories": ["education", "medical"],
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

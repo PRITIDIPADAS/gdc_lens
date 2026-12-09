@@ -100,19 +100,19 @@ function auditSection(res, model) {
     verifyPanel(res, model));
 }
 
-const LIMITS = [
-  ['Research use only.', 'This is not a medical device. It has not been validated prospectively and is not for decisions about individual patients.'],
-  ['Follow-up varies by source cohort.', 'TCGA has a median follow-up of about 30 months, while the METABRIC cohorts have longer follow-up. The evidence and horizon-specific estimates display this difference.'],
-  ['The deployed model is intentionally interpretable.', 'It uses age, pT, pN and three receptors, with an explicit coefficient table and an exact per-profile log-hazard decomposition. Grade, treatment and genomic data are outside this model version.'],
-  ['Unknown receptor values are modelled explicitly.', 'Each receptor has an unknown category in the fitted model; the Predict page displays how changing an unknown result would change the model output.'],
-  ['The exhaustive audit checks model behaviour.', 'All input profiles are evaluated against monotonicity, horizon ordering, probability bounds and reference-profile hazard-ratio criteria.'],
-  ['Profile evidence bands and site calibration are complementary.', 'The permutation comparison did not detect a statistically significant association between profile evidence band and held-out-site calibration gap (difference 2.0 percentage points; p = 0.40).'],
-  ['The label audit assumes non-informative censoring within the simulated setting.', 'The simulations use Weibull survival and uniform administrative censoring. Censoring related to prognosis would add bias that is not measured here.'],
-  ['Time zero is diagnosis, but stage is known after surgery.', 'pT and pN come from the surgical specimen. Survival is counted from diagnosis, so anyone who died before surgery is absent and very early risk is slightly understated.'],
-  ['The endpoint is death from any cause.', 'Cause of death is not used, so deaths unrelated to breast cancer count as events, more so at older ages.'],
-  ['The public cohorts represent historical treatment eras.', 'The Hospital page provides a local evaluation workflow for a centre’s own de-identified follow-up data. A recent prospective cohort remains a separate validation requirement.'],
-  ['External-model fairness is exploratory.', 'The Fairness page evaluates predictions supplied by a user; it does not retrain, inspect, or certify an external model. IPCW requires independent censoring within subgroup, and subgroup gaps are audit signals rather than fairness verdicts.'],
-  ['Conformal prediction is horizon-level only.', 'The optional split-conformal output is for a binary event-by-horizon target on known-status observations. Early-censored rows are excluded; marginal exchangeability coverage is not subgroup-conditional coverage or event-time coverage.'],
+const STUDY_CONTEXT = [
+  ['Study design', 'The published evaluation is retrospective and uses six historical cohorts. Cross-site hold-out assesses transport within those cohorts; a recent prospective cohort is a distinct next validation setting.'],
+  ['Follow-up profile', 'Median follow-up differs across TCGA and METABRIC. Each survival measure is reported at its stated horizon and accounts for censoring using the method shown with that measure.'],
+  ['Model specification', 'The deployed model uses age, pT, pN, ER, PR and HER2. It is deliberately interpretable and ships with an exact per-profile log-hazard decomposition. Grade, treatment and genomic variables are not part of this model version.'],
+  ['Unknown receptor values', 'Each receptor has an explicit unknown category in the fitted model. The Predict page displays the model output under the available status and compares alternative known statuses.'],
+  ['Model-behaviour audit', 'The exhaustive profile audit checks monotonicity, horizon ordering, probability bounds and reference-profile hazard-ratio criteria across the input grid.'],
+  ['Profile evidence and calibration', 'Profile-level evidence indicators and site-level calibration are separate measurements. In the pre-specified comparison, the evidence-band difference in calibration gap was 2.0 percentage points (permutation p = 0.40).'],
+  ['Simulation design', 'The label-audit simulations use Weibull survival and uniform administrative censoring. Their results describe that simulation setting; prognosis-related censoring is a separate data-generating process.'],
+  ['Time origin and pathology', 'Survival time begins at diagnosis. pT and pN are derived from surgical pathology, so the model represents patients with available post-surgical staging.'],
+  ['Endpoint', 'The primary endpoint is all-cause mortality. Cause-specific death is not available as a consistently defined endpoint in the analysed data.'],
+  ['Treatment era', 'The public cohorts represent historical treatment eras. The Hospital workflow enables evaluation using a centre’s own de-identified follow-up data; its results should be reported as a separate local analysis.'],
+  ['External model evaluation', 'The Fairness page audits predictions supplied by the operator; it does not retrain, inspect model internals or certify an external model. IPCW assumptions and subgroup counts are displayed with the results.'],
+  ['Conformal output', 'The optional split-conformal output targets a binary event-by-horizon label among records with known horizon status. It reports marginal coverage under its exchangeability setup; it is not an event-time interval or a subgroup-conditional guarantee.'],
 ];
 
 const DEVIATIONS = [
@@ -144,7 +144,7 @@ export async function render(root) {
     section('model', 'The model', null, modelSection(res, model)),
     section('metrics', 'The measures', 'Each one answers a different question, and none of them needs a yes or no label.', table(['Measure', 'What it asks', 'Why this one'], GLOSSARY, { caption: 'Measures used', left: [0, 1, 2] })),
     section('audit', 'The audit', null, auditSection(res, model)),
-    section('scope', 'Study scope and evidence boundaries', 'The interface foregrounds measured performance and interpretable model behaviour. The detailed study scope and intended-use notes remain available for transparent review.', h('details', { class: 'adv' }, h('summary', { text: 'Study scope, assumptions and intended use' }), h('div', { class: 'stack' }, h('ul', { class: 'limits' }, ...LIMITS.map(([a, b]) => h('li', {}, h('b', { text: `${a} ` }), b)))))),
+    section('scope', 'Study design and model context', 'A concise view of the population, endpoint, model specification and evaluation assumptions that define the current evidence base.', h('details', { class: 'adv' }, h('summary', { text: 'Explore study design and model context' }), h('div', { class: 'stack' }, h('ul', { class: 'study-context' }, ...STUDY_CONTEXT.map(([a, b]) => h('li', {}, h('b', { text: `${a}: ` }), b)))))),
     section('external-audit', 'External AI fairness audit', 'The new Fairness page evaluates externally supplied fixed-horizon survival predictions, including subgroup IPCW metrics, centre-cluster uncertainty, optional split-conformal prediction sets and training-reference density support.', h('a', { class: 'btn quiet', href: '#/fairness', text: 'Open the external-model audit' }), h('p', { class: 'small ink2' }, 'The methods and their assumptions are documented in ', h('a', { href: `${REPO}/blob/main/docs/ADVANCED_AUDIT.md`, rel: 'noopener', target: '_blank', text: 'docs/ADVANCED_AUDIT.md' }), '.')),
     section('deviations', 'Deviations from the analysis plan', 'The analysis plan was written before the results were seen. Every change is logged with whether it was decided afterwards, and none removes a result.',
       table(['#', 'Change', 'Decided after seeing results?'], DEVIATIONS, { caption: 'Deviations', left: [1, 2] }),

@@ -83,9 +83,13 @@ scripts/     fetch, run, export and document generators
 tests/       Python tests
 data/raw/    source tables (public downloads)
 results/     tables written by run_all.py
-web/         static site, plain JavaScript with Vite, no server
+web/         static site, plain JavaScript with Vite, no server; installable offline app shell
 docs/        plan, deviations, results, data notes, review aids
 ```
+
+## Offline demonstration
+
+GDC Lens can be installed where the browser supports app installation. After the first successful online visit, the app shell and previously opened analysis resources are cached on the device. Re-opened pages and cached model data can then be used offline. The Live GDC page still needs a connection to request current public cases. The service worker caches same-origin app resources only; files selected from the user's computer are not uploaded or added to the cache.
 
 ## Research scope and intended use
 
