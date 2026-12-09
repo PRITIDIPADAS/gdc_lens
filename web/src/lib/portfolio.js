@@ -54,6 +54,12 @@ export function getPortfolioResults() {
   return readStored().map(item => cleanValue(item));
 }
 
+export function removePortfolioResult(id) {
+  readStored();
+  memoryResults = memoryResults.filter(item => item.id !== id);
+  writeStored();
+}
+
 export function clearPortfolioResults() {
   memoryResults = [];
   try { globalThis.sessionStorage?.removeItem(STORAGE_KEY); } catch {}
