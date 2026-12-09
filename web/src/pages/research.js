@@ -8,6 +8,7 @@ import {
 import { parseCsv } from '../lib/external-audit.js';
 import { getPortfolioResults, buildPortfolioReport, portfolioReportHtml, portfolioReportCsv, recordPortfolioResult, clearPortfolioResults, removePortfolioResult } from '../lib/portfolio.js';
 import { sharedCsvPreflight } from '../lib/intake.js';
+import { createRunManifest } from '../lib/manifest.js';
 
 const number = (id, fallback) => {
   const el=document.getElementById(id), value=Number(el?.value);
@@ -178,8 +179,15 @@ export async function render(root) {
       const response=await fetch(new URL('./data/model.json',document.baseURI));
       if(response.ok)modelHash=await digest(await response.arrayBuffer());
     }catch{}
+    const runManifest=createRunManifest({
+      route:'research',engine:'browser-local Research Lab',
+      sourceKind:'user-uploaded de-identified patient-level CSV',
+      sourceBytes:inputBytes?.byteLength??null,sourceRows:preflight?.summary?.rows??null,sourceSha256:inputHash,
+      modelIdentifier:selected('r-model-id'),bundledModelSha256:modelHash,
+      configuration:{...options(),input_mapping:preflight?.mapping||null,shared_preflight_status:sharedPreflight?.status||null},
+    });
     provenance={
-      schema:'gdclens.provenance.v3',generated_at:new Date().toISOString(),app_version:'1.1.0',
+      schema:'gdclens.provenance.v3',run_manifest:runManifest,generated_at:new Date().toISOString(),app_version:'1.1.0',
       git_commit:import.meta.env?.VITE_GIT_COMMIT||null,
       model:{
         audited_model_identifier:selected('r-model-id'),
@@ -309,6 +317,7 @@ export async function render(root) {
         summary:{rows_read:preflight.summary.rows,usable_time_event_rows:preflight.summary.usable_time_event_rows,known_horizon_status:preflight.summary.known_horizon_status,early_censored:preflight.summary.early_censored,centres:preflight.summary.centres},
         metrics:{competing_risk_causes:competing?.causes?.length ?? null,survival_lower_bound_status:conformal?.status ?? 'not run',selected_lower_bound_tau:conformal?.selected_tau ?? null,subgroup_groups:fairness?.groups?.length ?? null,transport_stress_scenarios:stress?.scenarios?.length ?? null},
         evidence_type:'browser-local research lab; aggregate run summary only',
+        run_manifest:provenance?.run_manifest,
         notes:['Synthetic stress scenarios are method checks, not external validation evidence.','The focused survival lower-bound selector is not a universal finite-sample coverage certificate.'],
       });
       paintPortfolio();
