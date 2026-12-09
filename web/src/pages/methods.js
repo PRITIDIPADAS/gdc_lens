@@ -4,6 +4,7 @@ import { figure, xy, SERIES } from '../lib/charts.js';
 import { table, section, note, scrollable } from '../lib/ui.js';
 import { auditGrid, maxRiskDifference, RULE_TEXT } from '../lib/audit.js';
 import { GUIDANCE } from '../lib/guidance.js';
+import { recordPortfolioResult } from '../lib/portfolio.js';
 
 const REPO = 'https://github.com/PRITIDIPADAS/gdc_lens';
 const TERM = {
@@ -136,6 +137,12 @@ function guidanceSection() {
 
 export async function render(root) {
   const [res, model] = await Promise.all([loadResults(), loadModel()]);
+  recordPortfolioResult({
+    id:'methods',route:'methods',title:'Methods and model documentation',
+    summary:{evaluation_cohorts:res.cohorts.length,model_predictors:6,endpoint:'all-cause overall survival',validation_design:'leave-one-cohort-out retrospective evaluation'},
+    evidence_type:'repository methods and model specification',
+    notes:['The model is a research object. Software and retrospective validation do not establish clinical approval or prospective performance.'],
+  });
   root.append(h('div', { class: 'wrap' },
     h('div', { class: 'page-head' }, h('h1', { text: 'Methods and model evidence' }),
       h('p', { class: 'lede', text: 'How the model is built, how transportability was evaluated, what each metric means, and how every published number can be reproduced from the repository.' })),
