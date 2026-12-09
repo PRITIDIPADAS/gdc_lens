@@ -65,7 +65,7 @@ def test_survival_fairness_ipcw_metrics_and_cluster_bootstrap():
     report = audit_external_survival_predictions(
         data, risk_col="risk_36m", subgroup_columns=("ER",), cluster_col="site",
         min_n=30, min_events=5, min_nonevents=5, min_clusters_for_ci=8,
-        bootstrap_replicates=25, horizon=36,
+        bootstrap_replicates=50, horizon=36,
     )
     groups = [g for g in report["groups"] if g["status"] == "SUPPORTED_DESCRIPTIVE_AUDIT"]
     assert len(groups) >= 2
