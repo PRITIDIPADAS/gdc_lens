@@ -5,6 +5,7 @@ import { table, section, note, scrollable } from '../lib/ui.js';
 import { auditGrid, maxRiskDifference, RULE_TEXT } from '../lib/audit.js';
 import { GUIDANCE } from '../lib/guidance.js';
 import { recordPortfolioResult } from '../lib/portfolio.js';
+import { createRunManifest } from '../lib/manifest.js';
 
 const REPO = 'https://github.com/PRITIDIPADAS/gdc_lens';
 const TERM = {
@@ -141,6 +142,7 @@ export async function render(root) {
     id:'methods',route:'methods',title:'Methods and model documentation',
     summary:{evaluation_cohorts:res.cohorts.length,model_predictors:6,endpoint:'all-cause overall survival',validation_design:'leave-one-cohort-out retrospective evaluation'},
     evidence_type:'repository methods and model specification',
+    run_manifest:createRunManifest({route:'methods',engine:'browser-rendered methods and model documentation',sourceKind:'repository methods and cohort metadata',sourceRows:res.cohorts.reduce((sum,item)=>sum+(item.n||0),0),modelIdentifier:'GDC Lens clinical Cox model',configuration:{endpoint:'all-cause overall survival',predictors:6,validation_design:'leave-one-cohort-out'}}),
     notes:['The model is a research object. Software and retrospective validation do not establish clinical approval or prospective performance.'],
   });
   root.append(h('div', { class: 'wrap' },
