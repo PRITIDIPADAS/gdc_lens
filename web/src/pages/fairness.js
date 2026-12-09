@@ -1,9 +1,15 @@
 import { h, fmt, download } from '../lib/dom.js';
 import { section, note, table } from '../lib/ui.js';
+import { figure, xy, SERIES } from '../lib/charts.js';
 import { parseCsv, auditSurvivalSubgroups, calibrationBins, splitConformal, profileDensitySupport } from '../lib/external-audit.js';
 
 const esc = v => '"' + String(v ?? '').replaceAll('"','""') + '"';
 const textField = (label,id,value) => h('label',{class:'field',for:id},h('span',{text:label}),h('input',{id,value,autocomplete:'off'}));
+async function sha256Text(value) {
+  if (!globalThis.crypto?.subtle) return null;
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
 const makeDemo = () => {
   let s=20261209; const rnd=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;};
   const pick=a=>a[Math.floor(rnd()*a.length)],out=['patient_id,site,age,age_band,stage,ER,PR,HER2,T,N,risk_36m,time_months,event,split'];
@@ -11,7 +17,7 @@ const makeDemo = () => {
   return out.join('\n');
 };
 
-function renderResults(host, report, conformal, density) {
+function renderResults(host, report, conformal, density, overallBins, manifest) {
   host.replaceChildren();
   const s = report.summary;
   const available = report.groups.filter(g => g.status === 'METRICS_AVAILABLE');
@@ -49,12 +55,38 @@ function renderResults(host, report, conformal, density) {
     g.group, 'Bin ' + b.bin, fmt.int(b.n), fmt.int(b.events), fmt.pct(b.mean_predicted, 1),
     fmt.pct(b.observed_km, 1), fmt.pts(b.calibration_gap, 1), fmt.int(b.early_censored),
   ]));
+  const overallCalibrationFigure = overallBins?.length ? figure({
+    title: 'Predicted risk versus observed mortality',
+    caption: 'Each point is an equal-sized risk bin. The diagonal represents agreement between mean predicted risk and observed Kaplan–Meier mortality.',
+    draw: (host, w) => xy(host, w, {
+      height: 300,
+      aria: 'Calibration plot: mean predicted risk versus observed Kaplan-Meier mortality',
+      x: { domain: [0, 1], ticks: [0, .25, .5, .75, 1], format: v => fmt.pct(v, 0), label: 'Mean predicted risk' },
+      y: { domain: [0, 1], ticks: [0, .25, .5, .75, 1], format: v => fmt.pct(v, 0), label: 'Observed KM mortality' },
+      diag: [0, 1],
+      series: [{
+        name: 'Risk bins', color: SERIES[0], kind: 'points',
+        pts: overallBins.map(b => [b.mean_predicted, b.observed_km]),
+        extra: overallBins.map(b => [
+          { name: 'Patients', value: fmt.int(b.n) },
+          { name: 'Events by horizon', value: fmt.int(b.events) },
+          { name: 'Early censored', value: fmt.int(b.early_censored) },
+          { name: 'Risk range', value: fmt.pct(b.risk_min, 1) + ' to ' + fmt.pct(b.risk_max, 1) },
+        ]),
+      }],
+    }),
+    table: () => ({
+      head: ['Bin', 'Patients', 'Events', 'Mean predicted', 'Observed KM', 'Prediction minus observed', 'Early censored'],
+      rows: overallBins.map(b => ['Bin ' + b.bin, fmt.int(b.n), fmt.int(b.events), fmt.pct(b.mean_predicted, 1), fmt.pct(b.observed_km, 1), fmt.pts(b.calibration_gap, 1), fmt.int(b.early_censored)]),
+    }),
+  }) : null;
   const calibration = section('fairness-calibration', 'Calibration across the risk range',
-    'Within each subgroup, patients are ordered by predicted risk and divided into equal-sized bins. Observed mortality is estimated with Kaplan–Meier.',
+    'Subgroup risk bins and overall predicted-versus-observed calibration.',
+    overallCalibrationFigure,
     calRows.length
       ? table(['Subgroup', 'Risk bin', 'N', 'Events', 'Mean predicted', 'Observed KM', 'Prediction minus observed', 'Early censored'],
-          calRows, { caption: 'Risk-bin calibration', left: [0, 1] })
-      : note('Calibration bins appear for subgroup comparisons with available event and follow-up support.'),
+          calRows, { caption: 'Subgroup risk-bin calibration', left: [0, 1] })
+      : note('Subgroup calibration bins appear when the selected groups have sufficient event and follow-up data.'),
   );
 
   const ciRows = report.groups.map(g => {
@@ -105,12 +137,27 @@ function renderResults(host, report, conformal, density) {
   const densitySection = section('fairness-density', 'Training-profile distribution',
     'Compares evaluation profiles with the model-training reference using age and categorical clinical variables.', densityBody);
 
-  const jsonButton = h('button', { class: 'btn', type: 'button', text: 'Download complete JSON report', onclick: () => download('gdc_lens_external_audit.json', JSON.stringify({ report, conformal, density }, null, 2), 'application/json') });
+  const jsonButton = h('button', { class: 'btn', type: 'button', text: 'Download complete JSON report', onclick: () => download('gdc_lens_external_audit.json', JSON.stringify({ manifest, report, overall_calibration_bins: overallBins, conformal, density }, null, 2), 'application/json') });
   const subgroupCsv = [
     ['group', 'columns', 'n', 'known_horizon', 'events', 'nonevents', 'centres', 'status', 'uno_c', 'td_auc', 'brier', 'observed_expected_ratio', 'net_benefit', 'cluster_bootstrap'],
     ...report.groups.map(g => [g.group, g.columns.join(' × '), g.n, g.known_horizon, g.events, g.nonevents, g.clusters, g.status, g.metrics?.uno_c ?? '', g.metrics?.td_auc ?? '', g.metrics?.brier ?? '', g.metrics?.observed_expected_ratio ?? '', g.metrics?.net_benefit ?? '', g.cluster_bootstrap?.status ?? '']),
   ].map(row => row.map(v => '"' + String(v ?? '').replaceAll('"', '""') + '"').join(',')).join('\n');
   const subgroupButton = h('button', { class: 'btn quiet', type: 'button', text: 'Download subgroup CSV', onclick: () => download('gdc_lens_subgroup_metrics.csv', subgroupCsv, 'text/csv;charset=utf-8') });
+  const manifestSection = section('fairness-manifest', 'Reproducibility manifest',
+    'A compact record of the run configuration and input fingerprint. The original uploaded file and patient rows are not included.',
+    h('div', { class: 'panel stack' },
+      h('div', { class: 'kv' },
+        h('dt', { text: 'Audit schema' }), h('dd', { text: manifest.schema_version }),
+        h('dt', { text: 'Engine' }), h('dd', { text: manifest.engine }),
+        h('dt', { text: 'Rows in source' }), h('dd', { text: fmt.int(manifest.input.row_count) }),
+        h('dt', { text: 'Input size' }), h('dd', { text: manifest.input.bytes == null ? 'n/a' : fmt.int(manifest.input.bytes) + ' bytes' }),
+        h('dt', { text: 'SHA-256' }), h('dd', { class: 'small num', text: manifest.input.sha256 || 'Unavailable in this browser context' }),
+        h('dt', { text: 'Generated (UTC)' }), h('dd', { class: 'small num', text: manifest.generated_at }),
+      ),
+      h('details', { class: 'adv' }, h('summary', { text: 'Run configuration' }),
+        h('div', {}, h('pre', {}, h('code', { text: JSON.stringify(manifest.configuration, null, 2) })))),
+    ),
+  );
   const exports = section('fairness-export', 'Export this audit',
     'Reports include the configuration, cohort summary, subgroup metrics, calibration bins and row-level prediction sets.',
     h('div', { class: 'row wrap' }, jsonButton, subgroupButton));
@@ -125,7 +172,7 @@ function renderResults(host, report, conformal, density) {
       h('p', { class: 'small ink2', text: 'The held-out-centre declaration is supplied by the operator and cannot be independently verified by the audit.' }),
     ),
   );
-  host.append(summary, calibration, uncertainty, conformalSection, densitySection, exports, methods);
+  host.append(summary, calibration, uncertainty, conformalSection, densitySection, manifestSection, exports, methods);
 }
 
 export async function render(root){
