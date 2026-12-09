@@ -99,6 +99,7 @@ function dumbbell(a, b, max, w = 260) {
 export async function render(root, ctx) {
   const [model, grid, res] = await Promise.all([loadModel(), loadGrid(), loadResults()]);
   let state = readParams(ctx.params);
+  let compareA = null, compareB = null;
 
   // ----- composer
   const ageNum = h('input', { type: 'number', min: AGE_MIN, max: AGE_MAX, step: 1, value: state.age, id: 'age-num', 'aria-label': 'Age in years' });
@@ -225,6 +226,60 @@ export async function render(root, ctx) {
     } });
     results.append(h('div', { class: 'row wrap' }, saveExplanation),
       h('p', { class: 'small muted', text: 'The profile explanation is included in the cross-page report only after you explicitly add it. Exact age, tumour, node and receptor inputs are not stored.' }));
+    const profileName = profile => `Age ${profile.age} · pT${profile.T} · pN${profile.N} · ER ${LEVEL_LABEL[profile.ER]} · PR ${LEVEL_LABEL[profile.PR]} · HER2 ${LEVEL_LABEL[profile.HER2]}`;
+    const profileRows = profile => {
+      const relativeHazard = Math.exp(model.lp(profile) - model.lp(model.reference));
+      return {
+        description: profileName(profile),
+        risk36: model.risk(profile, 36, profile.kappa ?? 1),
+        risk60: model.risk(profile, 60, profile.kappa ?? 1),
+        risk120: model.risk(profile, 120, profile.kappa ?? 1),
+        relativeHazard,
+      };
+    };
+    const comparisonActions = h('div', { class: 'row wrap' },
+      h('button', { class: 'btn quiet', type: 'button', text: 'Save current as profile A', onclick: () => { compareA = { ...state }; drawResults(); } }),
+      h('button', { class: 'btn quiet', type: 'button', text: 'Save current as profile B', onclick: () => { compareB = { ...state }; drawResults(); } }),
+      h('button', { class: 'btn', type: 'button', text: 'Download explanation sheet (CSV)', onclick: () => {
+        const detail = profileContributions(model, p);
+        const rows = [
+          ['section','field','value'],
+          ['profile','age_years',p.age],['profile','pT',p.T],['profile','pN',p.N],
+          ['profile','ER',p.ER],['profile','PR',p.PR],['profile','HER2',p.HER2],
+          ['model estimate','risk_36_months',r36],['model estimate','risk_60_months',r60],['model estimate','risk_120_months',r120],
+          ['model estimate','local_calibration_factor',k],
+          ['model summary','combined_relative_hazard',detail.combinedRelativeHazard],
+          ...detail.parts.map(part=>['feature contribution',part.feature+'_log_hazard',part.logHazard]),
+          ...detail.parts.map(part=>['feature contribution',part.feature+'_relative_hazard',part.relativeHazard]),
+        ];
+        const content = rows.map(row=>row.map(value=>'"'+String(value ?? '').replaceAll('"','""')+'"').join(',')).join('\\n');
+        download('gdc_lens_profile_explanation.csv',content,'text/csv;charset=utf-8');
+      } }),
+    );
+    let comparisonResult = null;
+    if (compareA && compareB) {
+      const a = profileRows(compareA), b = profileRows(compareB);
+      comparisonResult = table(
+        ['Measure','Profile A','Profile B','B − A'],
+        [
+          ['3-year risk',fmt.pct(a.risk36,1),fmt.pct(b.risk36,1),fmt.pts(b.risk36-a.risk36,1)],
+          ['5-year risk',fmt.pct(a.risk60,1),fmt.pct(b.risk60,1),fmt.pts(b.risk60-a.risk60,1)],
+          ['10-year risk',fmt.pct(a.risk120,1),fmt.pct(b.risk120,1),fmt.pts(b.risk120-a.risk120,1)],
+          ['Relative hazard vs model reference',fmt.num(a.relativeHazard,3)+'×',fmt.num(b.relativeHazard,3)+'×',fmt.signed(b.relativeHazard-a.relativeHazard,3)],
+        ],
+        {caption:'Side-by-side model comparison for the two locally saved profiles',left:[0]},
+      );
+    }
+    results.append(h('div',{class:'stack profile-comparison'},
+      h('h3',{text:'Compare two profiles'}),
+      h('p',{class:'small ink2',text:'Save the current inputs as profile A, change the composer, then save profile B. The side-by-side table is calculated with the same fitted model and does not estimate a treatment effect. These temporary comparison profiles remain in this page only.'}),
+      comparisonActions,
+      compareA ? h('p',{class:'small muted',text:'Profile A: '+profileName(compareA)}) : null,
+      compareB ? h('p',{class:'small muted',text:'Profile B: '+profileName(compareB)}) : null,
+      comparisonResult || note('Save both profiles to compare their model estimates.'),
+    ));
+    results.append(note('The explanation CSV is generated only when you click its download control. It contains the input values for the profile currently displayed, together with model estimates and fitted feature contributions.'));
+
     const scenarios = oneVariableComparisons(model, p, 36, k);
     results.append(h('div', { class: 'stack scenario-comparison' },
       h('h3', { text: 'Compare one input at a time' }),
