@@ -66,7 +66,7 @@ function buildPassport(model, grid, res, p) {
 function contributionPanel(model, profile) {
   const result = profileContributions(model, profile);
   return h('div', { class: 'impact-panel stack', id: 'predict-feature-contributions' },
-    h('div', { class: 'row wrap', style: { alignItems: 'baseline', justifyContent: 'space-between' } },
+    h('div', { class: 'row', style: { alignItems: 'baseline', justifyContent: 'space-between' } },
       h('h3', { text: 'What drives this model score?' }),
       h('span', { class: 'evidence-pill', text: 'Exact model decomposition' })),
     h('p', { class: 'small ink2', text: `Combined relative hazard: ${fmt.num(result.combinedRelativeHazard, 2)}× the model reference profile. Each bar shows one input's contribution on the fitted log-hazard scale.` }),
@@ -158,7 +158,7 @@ export async function render(root, ctx) {
     clear(results);
 
     results.append(h('div', { class: 'evidence-summary stack', id: 'predict-profile-evidence' },
-      h('div', { class: 'row wrap', style: { justifyContent: 'space-between', alignItems: 'baseline' } },
+      h('div', { class: 'row', style: { justifyContent: 'space-between', alignItems: 'baseline' } },
         h('h2', { text: 'Profile evidence' }),
         h('span', { class: 'evidence-pill', text: within + ' of 5 criteria within range' })),
       h('div', { class: 'metric-grid' },
@@ -224,7 +224,7 @@ export async function render(root, ctx) {
       saveExplanation.textContent = 'Aggregate explanation added to this tab report';
       saveExplanation.disabled = true;
     } });
-    results.append(h('div', { class: 'row wrap' }, saveExplanation),
+    results.append(h('div', { class: 'row' }, saveExplanation),
       h('p', { class: 'small muted', text: 'The profile explanation is included in the cross-page report only after you explicitly add it. Exact age, tumour, node and receptor inputs are not stored.' }));
     const profileName = profile => `Age ${profile.age} · pT${profile.T} · pN${profile.N} · ER ${LEVEL_LABEL[profile.ER]} · PR ${LEVEL_LABEL[profile.PR]} · HER2 ${LEVEL_LABEL[profile.HER2]}`;
     const profileRows = profile => {
@@ -237,7 +237,7 @@ export async function render(root, ctx) {
         relativeHazard,
       };
     };
-    const comparisonActions = h('div', { class: 'row wrap' },
+    const comparisonActions = h('div', { class: 'row' },
       h('button', { class: 'btn quiet', type: 'button', text: 'Save current as profile A', onclick: () => { compareA = { ...state }; drawResults(); } }),
       h('button', { class: 'btn quiet', type: 'button', text: 'Save current as profile B', onclick: () => { compareB = { ...state }; drawResults(); } }),
       h('button', { class: 'btn', type: 'button', text: 'Download explanation sheet (CSV)', onclick: () => {
