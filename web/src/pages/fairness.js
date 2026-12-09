@@ -4,6 +4,7 @@ import { figure, xy, SERIES } from '../lib/charts.js';
 import { parseCsv, auditSurvivalSubgroups, calibrationBins, splitConformal, calibrationUpdateLab, profileDensitySupport, compareFeatureDistributions } from '../lib/external-audit.js';
 import { sharedCsvPreflight } from '../lib/intake.js';
 import { recordPortfolioResult, removePortfolioResult } from '../lib/portfolio.js';
+import { createRunManifest } from '../lib/manifest.js';
 
 const esc = v => '"' + String(v ?? '').replaceAll('"','""') + '"';
 const textField = (label,id,value) => h('label',{class:'field',for:id},h('span',{text:label}),h('input',{id,value,autocomplete:'off'}));
@@ -311,6 +312,7 @@ export async function render(root){
         h('div',{id:'fairness-preflight'}))),
     section('fairness-config','Audit configuration','Choose any number of subgroup columns. The audit analyses each selected attribute, every pairwise intersection, and the joint intersection across all selected attributes.',
       h('div',{class:'panel grid2'},
+        textField('External model identifier / version','f-model-id',''),
         textField('Prediction risk column','f-risk','risk_36m'),textField('Follow-up time column','f-time','time_months'),
         textField('Event column','f-event','event'),
         h('label',{class:'field'},h('span',{text:'Follow-up time unit'}),h('select',{id:'f-unit',value:'months'},
@@ -328,12 +330,19 @@ export async function render(root){
           const timeFactor=timeUnit==='days'?1/30.4375:timeUnit==='years'?12:1;
           const analysisRows=rows.map(row=>({...row,[monthColumn]:Number(row[sourceTimeColumn])*timeFactor}));
           cfg.timeCol=monthColumn;
-          const report=auditSurvivalSubgroups(analysisRows,cfg);const overallBins=calibrationBins(analysisRows,cfg,cfg.calibrationBins);let conformal=null;if(analysisRows.some(r=>r.split))conformal=splitConformal(analysisRows,cfg);const calibrationLab=calibrationUpdateLab(analysisRows,cfg);let density=null,featureShift=null;if(reference){try{const d=profileDensitySupport(reference,rows);density={n_reference:reference.length,low:d.filter(x=>x.density_status==='LOW_TRAINING_DENSITY').length,unseen:d.filter(x=>x.density_status==='UNSEEN_CATEGORY').length};featureShift=compareFeatureDistributions(reference,rows);}catch(e){density={error:String(e.message||e),n_reference:reference.length,low:0,unseen:0};}}const manifest={product:'GDC Lens',schema_version:'2.1',engine:'browser-local external survival audit',generated_at:new Date().toISOString(),input:{source:inputMeta?.source||'unknown',bytes:inputMeta?.bytes??null,row_count:rows.length,sha256:inputMeta?.sha256??null,training_reference:referenceMeta?{...referenceMeta,row_count:reference.length}:null},configuration:{...cfg,time_column_in_source:sourceTimeColumn,time_unit_in_source:timeUnit,analysis_time_unit:'months',groups:cfg.groupCols,selected_horizon_months:cfg.horizon}};renderResults(results,report,conformal,density,featureShift,overallBins,manifest,calibrationLab);status.textContent='Evaluation complete. Reports, calibration figures and reproducibility exports are ready.';
+          const report=auditSurvivalSubgroups(analysisRows,cfg);const overallBins=calibrationBins(analysisRows,cfg,cfg.calibrationBins);let conformal=null;if(analysisRows.some(r=>r.split))conformal=splitConformal(analysisRows,cfg);const calibrationLab=calibrationUpdateLab(analysisRows,cfg);let density=null,featureShift=null;if(reference){try{const d=profileDensitySupport(reference,rows);density={n_reference:reference.length,low:d.filter(x=>x.density_status==='LOW_TRAINING_DENSITY').length,unseen:d.filter(x=>x.density_status==='UNSEEN_CATEGORY').length};featureShift=compareFeatureDistributions(reference,rows);}catch(e){density={error:String(e.message||e),n_reference:reference.length,low:0,unseen:0};}}const runManifest=createRunManifest({
+            route:'fairness',engine:'browser-local external survival audit',sourceKind:inputMeta?.source||'unknown',
+            sourceBytes:inputMeta?.bytes??null,sourceRows:rows.length,sourceSha256:inputMeta?.sha256??null,
+            modelIdentifier:wrap.querySelector('#f-model-id').value.trim()||null,
+            configuration:{...cfg,time_column_in_source:sourceTimeColumn,time_unit_in_source:timeUnit,analysis_time_unit:'months',groups:cfg.groupCols,selected_horizon_months:cfg.horizon,training_reference_rows:reference?.length??null,training_reference_sha256:referenceMeta?.sha256??null},
+          });
+          const manifest={product:'GDC Lens',schema_version:'3.0',engine:'browser-local external survival audit',generated_at:new Date().toISOString(),run_manifest:runManifest,input:{source:inputMeta?.source||'unknown',bytes:inputMeta?.bytes??null,row_count:rows.length,sha256:inputMeta?.sha256??null,training_reference:referenceMeta?{...referenceMeta,row_count:reference.length}:null},configuration:{...cfg,time_column_in_source:sourceTimeColumn,time_unit_in_source:timeUnit,analysis_time_unit:'months',groups:cfg.groupCols,selected_horizon_months:cfg.horizon}};renderResults(results,report,conformal,density,featureShift,overallBins,manifest,calibrationLab);status.textContent='Evaluation complete. Reports, calibration figures and reproducibility exports are ready.';
         recordPortfolioResult({
           id:'fairness',route:'fairness',title:'External model subgroup audit',
           summary:{rows_analysed:rows.length,subgroup_results:report.groups?.length ?? null,horizon_months:cfg.horizon,calibration_bins:overallBins.length,bootstrap_replicates:cfg.bootstrapReplicates,held_out_declared:cfg.heldOut},
           metrics:{conformal_available:Boolean(conformal),low_training_density_profiles:density?.low ?? null,unseen_training_categories:density?.unseen ?? null},
           evidence_type:'browser-local external model audit',
+          run_manifest:runManifest,
           notes:['The held-out-centre flag is operator-declared and is not independently verified.','Only aggregate run details are retained; patient-level and subgroup-row records are excluded.'],
         });}catch(e){status.textContent=String(e.message||e);}}}),
       h('p',{id:'fairness-status',class:'small ink2',role:'status',text:'No audit run yet.'})),
