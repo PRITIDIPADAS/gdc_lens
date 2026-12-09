@@ -645,7 +645,7 @@ await test('dossier navigation keeps page contents visible and removes stacked o
 
 await test('theme toggle flips the colour scheme', async page => {
   await go(page, 'predict');
-  const toggle = page.locator('button[aria-pressed]');
+  const toggle = page.locator('button[aria-label^="Switch to"][aria-pressed]');
   const before = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const priorPressed = await toggle.getAttribute('aria-pressed');
   await toggle.click();
