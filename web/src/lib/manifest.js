@@ -1,4 +1,10 @@
 const SENSITIVE_KEY = /(patient[_-]?(id|name|email)|subject|direct_identifier|email|phone|address|birth|dob|mrn|passport|national_id|raw|source_file|file_name|uploaded_file|prediction_rows|patient_rows|patient_records|profile_inputs|(^|_)(record|records|row|rows|prediction|predictions|profile|profiles)(_|$))/i;
+const BUILD_INFO = typeof __GDC_LENS_BUILD_INFO__ !== 'undefined' ? __GDC_LENS_BUILD_INFO__ : {
+  appVersion: '1.1.0',
+  dependencyVersions: {},
+  nodeVersion: null,
+};
+export const RUN_MANIFEST_BUILD = BUILD_INFO;
 
 function safeConfig(value, depth = 0) {
   if (depth > 4 || value == null) return null;
@@ -40,8 +46,9 @@ export function createRunManifest({
   bundledModelSha256 = null,
   externalModelSha256 = null,
 } = {}) {
-  const appVersion = import.meta.env?.VITE_APP_VERSION || '1.1.0';
-  const gitCommit = import.meta.env?.VITE_GIT_COMMIT || null;
+  const buildEnv = import.meta.env || {};
+  const appVersion = BUILD_INFO.appVersion || buildEnv.VITE_APP_VERSION || '1.1.0';
+  const gitCommit = buildEnv.VITE_GIT_COMMIT || null;
   return {
     schema: 'gdclens.run_manifest.v1',
     product: 'GDC Lens',
@@ -53,6 +60,8 @@ export function createRunManifest({
       engine,
       runtime: 'JavaScript',
       browser: globalThis.navigator?.userAgent || null,
+      dependency_versions: BUILD_INFO.dependencyVersions || {},
+      build_node_version: BUILD_INFO.nodeVersion || null,
       language: globalThis.navigator?.language || null,
       timezone: globalThis.Intl?.DateTimeFormat?.().resolvedOptions?.().timeZone || null,
     },
