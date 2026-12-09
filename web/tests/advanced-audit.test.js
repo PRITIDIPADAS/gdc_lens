@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCsv, knownHorizonLabel, auditSurvivalSubgroups, calibrationBins, splitConformal, profileDensitySupport } from '../src/lib/external-audit.js';
+import { parseCsv, knownHorizonLabel, auditSurvivalSubgroups, calibrationBins, splitConformal, profileDensitySupport, compareFeatureDistributions } from '../src/lib/external-audit.js';
 
 function rows(n=900, centres=10) {
   let seed=4;
@@ -87,4 +87,30 @@ test('conformal export contains a traceable row-level prediction set per known-s
   assert.ok(c.prediction_sets.length>0);
   assert.ok(c.prediction_sets.every(x=>x.source_row>=2 && ['both','event_by_horizon','event_free_through_horizon','empty'].includes(x.prediction_set)));
   assert.equal(c.prediction_sets.filter(x=>x.covered).length/c.prediction_sets.length,c.empirical_coverage);
+});
+
+
+test('feature-shift report calculates age SMD and categorical divergence', () => {
+  const reference = rows(300, 10);
+  const evaluation = rows(250, 10).map(x => ({ ...x, age: Number(x.age) + 8, ER: 'new-category' }));
+  const result = compareFeatureDistributions(reference, evaluation);
+  assert.equal(result.n_training, 300);
+  assert.equal(result.n_evaluation, 250);
+  const age = result.features.find(x => x.feature === 'age');
+  assert.ok(Number.isFinite(age.standardized_mean_difference));
+  const er = result.features.find(x => x.feature === 'ER');
+  assert.ok(er.jensen_shannon_distance > 0);
+  assert.ok(er.total_variation_distance > 0);
+  assert.deepEqual(er.unseen_levels, ['new-category']);
+  assert.ok(result.features.every(x => x.training_n === 300 && x.evaluation_n === 250));
+});
+
+test('feature-shift report validates required columns and handles a category with identical distributions', () => {
+  const reference = rows(120, 10);
+  const result = compareFeatureDistributions(reference, reference);
+  const er = result.features.find(x => x.feature === 'ER');
+  assert.equal(er.total_variation_distance, 0);
+  assert.equal(er.jensen_shannon_distance, 0);
+  assert.deepEqual(er.unseen_levels, []);
+  assert.throws(() => compareFeatureDistributions(reference, [{ age: 50 }]), /feature column/);
 });
