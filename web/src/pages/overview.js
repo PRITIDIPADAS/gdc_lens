@@ -2,6 +2,7 @@ import { h, fmt } from '../lib/dom.js';
 import { section, note, table } from '../lib/ui.js';
 import { recordPortfolioResult } from '../lib/portfolio.js';
 import { createRunManifest } from '../lib/manifest.js';
+import { TRY, TOOLS, tryCard, icon } from '../lib/features.js';
 
 const SITES = [
   ['TCGA-BRCA', 926, 84, 0.51, 30],
@@ -28,7 +29,7 @@ function siteRow([name, n, deaths, oe]) {
 
 function toolLink(route, title, description, verb) {
   return h('a', { class: 'overview-tool-row', href: '#/' + route },
-    h('span', { class: 'overview-tool-title', text: title }),
+    h('span', { class: 'overview-tool-title' }, h('span', { class: 'try-icon' }, icon(TOOLS.find(t => t.route === route)?.icon)), h('span', { text: title })),
     h('span', { class: 'overview-tool-description', text: description }),
     h('span', { class: 'overview-tool-verb', text: verb }),
   );
@@ -59,7 +60,8 @@ export async function render(root) {
         h('h1', { text: 'Does a breast-cancer prognosis model hold up in another hospital?' }),
         h('p', { class: 'overview-lede', text: 'GDC Lens tests whether a survival model carries across six independent cohorts. It separates patient ranking from the absolute level of predicted risk, and shows where the evidence is thin.' }),
         h('div', { class: 'overview-actions' },
-          h('a', { class: 'btn primary', href: '#/evidence', text: 'Read the evidence' }),
+          h('a', { class: 'btn primary', href: '#/predict', text: 'Check a prognosis' }),
+          h('a', { class: 'btn', href: '#/evidence', text: 'Read the evidence' }),
           h('a', { class: 'overview-inline-link', href: '#/methods', text: 'How the study was done' })),
       ),
       h('aside', { class: 'overview-lead-result' },
@@ -75,6 +77,13 @@ export async function render(root) {
       h('div', { class: 'overview-fact', role: 'listitem' }, h('b', { text: '2,811' }), h('span', { text: 'patients analysed' })),
       h('div', { class: 'overview-fact', role: 'listitem' }, h('b', { text: '1,175' }), h('span', { text: 'deaths observed' })),
       h('div', { class: 'overview-fact', role: 'listitem' }, h('b', { text: '24,624' }), h('span', { text: 'profiles checked against model rules' })),
+    ),
+
+    h('section', { class: 'overview-try', 'aria-labelledby': 'overview-try-title' },
+      h('div', { class: 'overview-tool-intro' },
+        h('p', { class: 'overview-section-label', text: 'No data needed' }),
+        h('h2', { id: 'overview-try-title', text: 'Tap anything and watch it work' })),
+      h('div', { class: 'try-grid' }, TRY.map(item => tryCard(item))),
     ),
 
     h('section', { class: 'overview-tool-index' },

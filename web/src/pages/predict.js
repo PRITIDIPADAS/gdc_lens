@@ -1,7 +1,7 @@
 import { h, svg, clear, fmt, debounce, download } from '../lib/dom.js';
 import { loadModel, loadGrid, loadResults } from '../lib/data.js';
 import { figure, xy, SERIES } from '../lib/charts.js';
-import { seg, table, note } from '../lib/ui.js';
+import { seg, table, note, light } from '../lib/ui.js';
 import { recordPortfolioResult } from '../lib/portfolio.js';
 import { createRunManifest } from '../lib/manifest.js';
 import { gridIndex, rint, clamp, AGE_MIN, AGE_MAX, profileContributions, oneVariableComparisons } from '../lib/model.js';
@@ -11,6 +11,8 @@ const PRESETS = [
   { name: 'Small, node-negative, hormone-receptor positive', p: { age: 58, T: 1, N: 0, ER: 'pos', PR: 'pos', HER2: 'neg' } },
   { name: 'Node-positive, triple negative', p: { age: 44, T: 2, N: 1, ER: 'neg', PR: 'neg', HER2: 'neg' } },
   { name: 'Older, larger tumour, receptors unknown', p: { age: 74, T: 3, N: 2, ER: 'unk', PR: 'unk', HER2: 'unk' } },
+  { name: 'Younger, HER2 positive', p: { age: 39, T: 2, N: 1, ER: 'neg', PR: 'neg', HER2: 'pos' } },
+  { name: 'Small tumour at age 68', p: { age: 68, T: 1, N: 0, ER: 'pos', PR: 'neg', HER2: 'neg' } },
 ];
 const LEVELS = ['pos', 'neg', 'unk'];
 const LEVEL_LABEL = { pos: 'Positive', neg: 'Negative', unk: 'Unknown' };
@@ -157,18 +159,6 @@ export async function render(root, ctx) {
 
     clear(results);
 
-    results.append(h('div', { class: 'evidence-summary stack', id: 'predict-profile-evidence' },
-      h('div', { class: 'row', style: { justifyContent: 'space-between', alignItems: 'baseline' } },
-        h('h2', { text: 'Profile evidence' }),
-        h('span', { class: 'evidence-pill', text: within + ' of 5 criteria within range' })),
-      h('div', { class: 'metric-grid' },
-        h('div', { class: 'metric' }, h('span', { text: 'Within pre-specified range' }), h('b', { text: fmt.int(within) })),
-        h('div', { class: 'metric' }, h('span', { text: 'Near a threshold' }), h('b', { text: fmt.int(near) })),
-        h('div', { class: 'metric' }, h('span', { text: 'Outside a threshold' }), h('b', { text: fmt.int(outside) })),
-      ),
-      h('p', { class: 'small ink2', text: 'The profile indicators describe the amount and pattern of evidence represented in the six training cohorts. The model estimate is displayed alongside them for every profile.' }),
-    ));
-
     const est = h('div', { class: 'estimate', id: 'predict-risk-estimate' },
       peopleArray(r36, lo, hi),
       h('div', {},
@@ -187,15 +177,32 @@ export async function render(root, ctx) {
     );
     results.append(est);
 
+    results.append(h('div', { class: 'evidence-summary stack', id: 'predict-profile-evidence' },
+      h('div', { class: 'row', style: { justifyContent: 'space-between', alignItems: 'baseline' } },
+        h('h2', { text: 'Profile evidence' }),
+        h('span', { class: 'evidence-pill', text: within + ' of 5 criteria within range' })),
+      h('div', { class: 'metric-grid' },
+        h('div', { class: 'metric' }, h('span', { text: 'Within pre-specified range' }), h('b', { text: fmt.int(within) })),
+        h('div', { class: 'metric' }, h('span', { text: 'Near a threshold' }), h('b', { text: fmt.int(near) })),
+        h('div', { class: 'metric' }, h('span', { text: 'Outside a threshold' }), h('b', { text: fmt.int(outside) })),
+      ),
+      h('p', { class: 'small ink2', text: 'The profile indicators describe the amount and pattern of evidence represented in the six training cohorts. The model estimate is displayed alongside them for every profile.' }),
+    ));
+
+
     results.append(h('div', { class: 'stack', id: 'predict-evidence-indicators' },
       h('h3', { text: 'Evidence indicators' }),
       h('div', { class: 'ledger', role: 'list' }, COMP.map((key, j) => {
         const tier = pp.L[j];
         const label = tier === 'G' ? 'Within range' : tier === 'A' ? 'Near boundary' : 'Outside range';
+        const mark = light(tier);
+        mark.setAttribute('aria-hidden', 'true');
+        mark.removeAttribute('role');
+        mark.removeAttribute('aria-label');
         return h('div', { class: 'ledger-row', role: 'listitem' },
-          h('div', { class: 'ledger-name', text: pp.info[key].name }),
-          h('span', { class: 'evidence-pill tier-' + tier, text: label }),
+          h('div', { class: 'ledger-name' }, mark, h('span', { text: pp.info[key].name })),
           h('div', { class: 'ledger-val' }, pp.info[key].val),
+          h('span', { class: 'evidence-pill tier-' + tier, text: label }),
         );
       })),
       h('p', { class: 'small muted', text: `Criteria were set before cross-site evaluation. This profile was compared with the training evidence at age ${rint(p.age)}.` }),
@@ -273,6 +280,7 @@ export async function render(root, ctx) {
     results.append(h('div',{class:'stack profile-comparison',id:'predict-profile-comparison'},
       h('h3',{text:'Compare two profiles'}),
       h('p',{class:'small ink2',text:'Save the current inputs as profile A, change the composer, then save profile B. The side-by-side table is calculated with the same fitted model and does not estimate a treatment effect. These temporary comparison profiles remain in this page only.'}),
+      h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', text: 'Compare two ready-made profiles', onclick: () => compareExamples() })),
       comparisonActions,
       compareA ? h('p',{class:'small muted',text:'Profile A: '+profileName(compareA)}) : null,
       compareB ? h('p',{class:'small muted',text:'Profile B: '+profileName(compareB)}) : null,
@@ -326,6 +334,13 @@ export async function render(root, ctx) {
     results.append(reassurance(res, r36));
   }
 
+  function compareExamples() {
+    compareA = { ...state, ...PRESETS[0].p };
+    compareB = { ...state, ...PRESETS[1].p };
+    set(PRESETS[1].p);
+    document.getElementById('predict-profile-comparison')?.scrollIntoView({ block: 'start' });
+  }
+
   function reassurance(res, r36) {
     const out = h('div', { class: 'stack', id: 'predict-risk-threshold' });
     const sel = h('select', { 'aria-label': 'Target mortality by 3 years' }, ['0.05', '0.075', '0.1'].map(a => h('option', { value: a, text: `${100 * a}%` })));
@@ -355,8 +370,8 @@ export async function render(root, ctx) {
   }});
   const resultIndex = h('nav', { class: 'page-index', 'aria-label': 'Predictor results' },
     h('span', { class: 'page-index-label', text: 'Jump to' }),
-    jump('Profile evidence', 'predict-profile-evidence'),
     jump('Risk estimate', 'predict-risk-estimate'),
+    jump('Profile evidence', 'predict-profile-evidence'),
     jump('Evidence indicators', 'predict-evidence-indicators'),
     jump('Feature contributions', 'predict-feature-contributions'),
     jump('Compare profiles', 'predict-profile-comparison'),
@@ -365,4 +380,5 @@ export async function render(root, ctx) {
     jump('Risk threshold', 'predict-risk-threshold'));
   root.append(h('div', { class: 'wrap' }, head, resultIndex, h('div', { class: 'predict' }, composer, results)));
   draw();
+  if (ctx.params.get('compare')) ctx.onMounted(compareExamples);
 }

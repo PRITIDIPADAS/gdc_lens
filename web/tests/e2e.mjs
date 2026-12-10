@@ -634,7 +634,7 @@ await test('Research Lab jump access reaches every analysis and report without c
   }, null, { timeout: 8000 });
 });
 
-await test('dossier navigation keeps page contents visible and removes stacked overlays', async page => {
+await test('the section bar stays reachable without covering page content', async page => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await go(page, 'evidence');
 
@@ -656,7 +656,7 @@ await test('dossier navigation keeps page contents visible and removes stacked o
   });
   assert.equal(geometry.routeColumns, 9, 'all routes are laid out in one quiet desktop index');
   assert.ok(geometry.routeBandTop >= geometry.mastheadBottom - 1, 'navigation never covers the masthead');
-  assert.equal(geometry.topPosition, 'relative', 'the global header is not sticky or fixed');
+  assert.equal(geometry.topPosition, 'sticky', 'the section bar follows the reader on desktop');
 
   const index = page.getByRole('navigation', { name: 'On this page' });
   assert.ok(await index.locator('button').count() >= 8, 'long evidence pages expose a contents index');
@@ -683,7 +683,16 @@ await test('dossier navigation keeps page contents visible and removes stacked o
     composer: getComputedStyle(document.querySelector('.composer')).position,
     tableHeader: getComputedStyle(document.querySelector('.tbl thead th')).position,
   }));
-  assert.equal(stickyLayers.composer, 'static', 'predictor controls remain in document flow');
+  assert.equal(stickyLayers.composer, 'sticky', 'predictor controls stay beside the estimates');
+  await page.evaluate(() => window.scrollTo(0, 900));
+  await page.waitForTimeout(150);
+  const stacked = await page.evaluate(() => ({
+    navBottom: document.querySelector('#top > .nav-band').getBoundingClientRect().bottom,
+    navTop: document.querySelector('#top > .nav-band').getBoundingClientRect().top,
+    composerTop: document.querySelector('.composer').getBoundingClientRect().top,
+  }));
+  assert.ok(stacked.navTop >= -1 && stacked.navTop < 20, 'the section bar is still visible after scrolling');
+  assert.ok(stacked.composerTop >= stacked.navBottom - 1, 'the section bar never covers the predictor controls');
   assert.equal(stickyLayers.tableHeader, 'static', 'table headers do not form a second sticky layer');
 });
 
@@ -886,6 +895,46 @@ if (axeSource) await test('accessibility: no automated violations on any page, i
     }
   }
   assert.deepEqual(found, [], 'accessibility violations');
+});
+
+await test('every one-tap example works with no data of your own', async page => {
+  page.setDefaultTimeout(20000);
+  await go(page, 'overview');
+  await page.getByRole('button', { name: 'Features' }).click();
+  assert.ok(await page.locator('dialog.launcher a').count() >= 15, 'the launcher lists every tool and example');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog.launcher', { state: 'detached' });
+
+  await go(page, 'predict?compare=1');
+  await page.getByText('Compare two ready-made profiles').first().waitFor();
+
+  for (const name of ['Whole sample hospital', 'Small clinic', 'Short follow-up']) {
+    await go(page, 'overview'); await go(page, 'hospital');
+    const before = (await page.locator('#main').innerText()).length;
+    await page.locator('.starter .try-card', { hasText: name }).click();
+    await page.waitForFunction(n => document.querySelector('#main').innerText.length > n + 2000, before);
+  }
+  await go(page, 'overview'); await go(page, 'hospital');
+  await page.locator('.starter .try-card', { hasText: 'mistake' }).click();
+  await page.getByText('Missing required column: Death indicator.').waitFor();
+
+  await go(page, 'fairness?demo=run');
+  await page.waitForFunction(() => document.querySelector('#fairness-output')?.innerText.length > 2000);
+
+  await go(page, 'research?demo=all');
+  await page.waitForFunction(() => document.querySelector('#main').innerText.length > 11000);
+
+  await go(page, 'overview'); await go(page, 'research');
+  await page.getByRole('button', { name: 'Fill this report with the study results' }).click();
+  await page.getByRole('button', { name: 'Fill this report with the study results' }).waitFor({ state: 'detached' });
+
+  await go(page, 'hospital');
+  await page.getByText('See the raw example data').click();
+  const rows = await page.locator('pre.raw').innerText();
+  await page.getByText('Or paste rows instead of a file').click();
+  await page.getByLabel('Paste CSV rows, header first').fill(rows);
+  await page.getByRole('button', { name: 'Use pasted rows' }).click();
+  await page.waitForTimeout(600);
 });
 
 await browser.close(); server.close();

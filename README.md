@@ -59,6 +59,16 @@ Pre-specified hypotheses, effect estimates and uncertainty are retained, includi
 
 ## Run it
 
+In a GitHub Codespace or any terminal, from the repository root:
+
+```bash
+bash run.sh setup   # install once
+bash run.sh dev     # open the site
+bash run.sh test    # web and Python tests
+bash run.sh e2e     # browser tests
+bash run.sh ship "what changed"   # test, commit and push
+```
+
 ```bash
 git clone https://github.com/PRITIDIPADAS/gdc_lens
 cd gdc_lens
@@ -90,6 +100,10 @@ web/         static site, plain JavaScript with Vite, no server; installable off
 docs/        plan, deviations, results, data notes, review aids
 ```
 
+## Try everything without data
+
+Every tool runs in one tap on synthetic data. Press **✦ Features** in the header, or use the example cards at the top of the Hospital, Fairness and Research pages. Each of those pages also shows the raw example rows, lets you download them, and accepts pasted rows instead of a file.
+
 ## Offline demonstration
 
 GDC Lens can be installed where the browser supports app installation. After the first successful online visit, the app shell and previously opened analysis resources are cached on the device. Re-opened pages and cached model data can then be used offline. The Live GDC page still needs a connection to request current public cases. The service worker caches same-origin app resources only; files selected from the user's computer are not uploaded or added to the cache.
@@ -112,5 +126,6 @@ Use the [clinical or statistical review form](https://github.com/PRITIDIPADAS/gd
 
 See [CITATION.cff](CITATION.cff). Code is MIT licensed ([LICENSE](LICENSE)). The site bundles the Fraunces, Inter and JetBrains Mono typefaces through Fontsource under the SIL Open Font License 1.1. Source data keep the terms of their providers (see [docs/DATA.md](docs/DATA.md)).
 
+## Interface
 
-The interface uses a restrained paper, field-green and rust visual system with a separate masthead and nine-route navigation row. The Overview shows its complete tool directory before the study narrative. Evidence, Label Audit, Methods and other long routes get an in-page contents index; Predictor has eight direct result jumps; the Research Lab has direct links to its analyses and exports. The header, predictor composer and table headings stay in normal document flow. Only chart hover tooltips use a temporary viewport layer.
+Lavender paper with eosin pink and haematoxylin indigo, in light and dark. On wide screens the section bar follows you down the page and the predictor controls stay beside the estimates; on phones everything scrolls normally.

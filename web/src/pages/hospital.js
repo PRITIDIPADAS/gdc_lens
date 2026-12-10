@@ -8,6 +8,8 @@ import { parseCsv, mapColumns, readPatients, analyse, ruleCheck, ruleStatus, boo
 import { sharedCsvPreflight } from '../lib/intake.js';
 import { recordPortfolioResult, removePortfolioResult } from '../lib/portfolio.js';
 import { createRunManifest, sha256Text } from '../lib/manifest.js';
+import { starter, reveal } from '../lib/starter.js';
+import { hospitalVariant } from '../lib/examples.js';
 
 const SITE_NAME = { TCGA: 'TCGA-BRCA (GDC)', M1: 'METABRIC cohort 1', M2: 'METABRIC cohort 2', M3: 'METABRIC cohort 3', M4: 'METABRIC cohort 4', M5: 'METABRIC cohort 5' };
 const TEMPLATE = 'age,T,N,ER,PR,HER2,time_months,event\n58,1,0,pos,pos,neg,61.2,0\n47,2,1,neg,neg,pos,34.0,1\n71,2,0,pos,unk,unk,18.5,0\n';
@@ -197,7 +199,7 @@ function reportText(name, rep, A, res, model, vc, rr, mixRows, runManifest = nul
       '- Model identifier: ' + (runManifest.model.identifier || 'GDC Lens bundled model'),
       '', '```json', JSON.stringify(runManifest, null, 2), '```');
   }
-  L.push('Computed in the browser; no patient data left the computer. Methods: see the Methods page and docs/METHODS.md in the repository.');
+  L.push('Computed in the browser; no patient data left the computer. Methods: see the Methods page of GDC Lens.');
   return L.join('\n');
 }
 
@@ -214,7 +216,7 @@ function predictionsCsv(pts, A, grid, rr) {
 }
 
 // ---------- page ----------
-export async function render(root) {
+export async function render(root, ctx) {
   const [res, model] = await Promise.all([loadResults(), loadModel()]);
   const status = h('div', { class: 'stack', 'aria-live': 'polite' });
   const out = h('div', { class: 'stack' });
@@ -249,6 +251,25 @@ export async function render(root) {
       await run(new TextDecoder('utf-8', { fatal: true }).decode(bytes), 'demo_hospital.csv (synthetic)', bytes);
     } catch (e) { clear(status); status.append(note(`Could not load the example file (${e.message}).`)); }
   }
+  const demoText = async () => {
+    const r = await fetch(demoUrl()); if (!r.ok) throw new Error(String(r.status));
+    return r.text();
+  };
+  async function useVariant(kind, label) {
+    try { await run(hospitalVariant(await demoText(), kind), label + ' (synthetic)'); }
+    catch (e) { clear(status); status.append(note(`Could not load the example (${e.message}).`, 'warn')); }
+  }
+  const examples = starter({
+    id: 'hospital-starter', lede: 'Each tap runs the full check. Everything here is synthetic.',
+    options: [
+      { icon: 'hospital', title: 'Whole sample hospital', text: '1,500 patients: ranking, calibration, correction, downloads.', go: 'Tap to run', onTap: () => useDemo() },
+      { icon: 'people', title: 'Small clinic', text: '220 patients. Watch the intervals widen.', go: 'Tap to run', onTap: () => useVariant('small', 'Small clinic') },
+      { icon: 'pulse', title: 'Short follow-up', text: 'Nobody followed past 30 months. See what can still be judged.', go: 'Tap to run', onTap: () => useVariant('short', 'Short follow-up') },
+      { icon: 'tag', title: 'File with a mistake', text: 'The outcome column is missing. See how the check catches it.', go: 'Tap to see', onTap: () => useVariant('broken', 'File with a mistake') },
+    ],
+    raw: demoText, rawName: 'gdc_lens_example_hospital.csv',
+    onPaste: text => run(text, 'Pasted rows'),
+  });
   const remove = () => { token++; clear(status); clear(out); removePortfolioResult('hospital'); };
 
   async function run(text, name, sourceBytes = null) {
@@ -284,6 +305,7 @@ export async function render(root) {
     });
     status.append(preflightPanel(intake, 'hospital-shared-preflight'));
     status.append(readingReport(name, report));
+    reveal(status);
     if (report.error || intake.status === 'BLOCKED') return;
     if (patients.length < 30) status.append(note(`Only ${patients.length} usable patients are present. The page still shows available descriptive information; estimates and resampling may be unstable or non-estimable.`, 'warn'));
     const grid = await loadGrid().catch(() => null);
@@ -336,7 +358,9 @@ export async function render(root) {
   root.append(h('div', { class: 'wrap' },
     h('div', { class: 'page-head' }, h('h1', { text: 'Check the model on your own patients' }),
       h('p', { class: 'lede', text: 'Survival models usually rank patients much the same at a new hospital but can misjudge the level of risk. Load follow-up data from your hospital to see how this model does there and to estimate the one number that corrects it. The file never leaves this browser.' })),
-    section('external-model-audit', 'Audit another AI model', 'For a model already used by your centre, upload its fixed-horizon predictions to the Fairness page for subgroup-level IPCW checks, support-based abstention and optional conformal analysis.', h('a', { class: 'btn quiet', href: '#/fairness', text: 'Open external-model fairness audit' })),
-    section('data', 'Your data', null, h('div', { class: 'cols-2' }, h('div', { class: 'stack' }, drop, status), formatPanel())),
-    out));
+    examples,
+    section('data', 'Your data', null, h('div', { class: 'cols-2' }, drop, formatPanel()), status),
+    out,
+    section('external-model-audit', 'Audit another AI model', 'For a model already used by your centre, upload its fixed-horizon predictions to the Fairness page for subgroup-level IPCW checks, support-based abstention and optional conformal analysis.', h('div', { class: 'row' }, h('a', { class: 'btn quiet', href: '#/fairness', text: 'Open external-model fairness audit' })))));
+  if (ctx?.params.get('demo')) ctx.onMounted(useDemo);
 }

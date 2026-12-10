@@ -174,7 +174,7 @@ function ranking(res) {
     table(['Label rule', 'Models from best to worst'], keys.map(([k, name]) => [name, order(k)]), { caption: 'Model order by label rule', left: [1] }));
 }
 
-export async function render(root) {
+export async function render(root, ctx) {
   const res = await loadResults();
   const t = res.label_bias.find(r => r.group === 'TCGA' && r.horizon === 36);
   const m = res.label_bias.find(r => r.group === 'METABRIC (all)' && r.horizon === 36);
@@ -204,4 +204,8 @@ export async function render(root) {
       h('p', {}, h('b', { text: 'Use the time-to-event data. ' }), 'Kaplan-Meier risks, censoring-weighted Brier scores and Uno C use every patient and stay close to the truth when censoring is unrelated to outcome.'),
       h('p', {}, h('b', { text: 'Report follow-up next to every result. ' }), 'Give the median follow-up by the reverse Kaplan-Meier method and the share of patients whose status at the horizon is unknown.'),
       h('p', {}, h('b', { text: 'Do not compare binary-label metrics across cohorts. ' }), 'The same model shows a different AUC in a cohort with short follow-up for reasons that have nothing to do with the model.')))));
+  if (ctx?.params.get('run')) ctx.onMounted(() => {
+    [...root.querySelectorAll('#sim button')].find(b => b.textContent === 'Run 200 cohorts')?.click();
+    document.getElementById('sim')?.scrollIntoView({ block: 'start' });
+  });
 }

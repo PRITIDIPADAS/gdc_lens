@@ -1,5 +1,6 @@
 import './style.css';
 import { h, svg, clear, store, disposePage, registerPageCleanup } from './lib/dom.js';
+import { TRY, TOOLS, tryCard } from './lib/features.js';
 
 const ROUTES = {
   overview: { label: 'Overview', title: 'Research overview', load: () => import('./pages/overview.js') },
@@ -17,10 +18,10 @@ const DEFAULT = 'overview';
 const NAME = 'GDC Lens';
 
 const lens = () => svg('svg', { viewBox: '0 0 64 64', 'aria-hidden': 'true' },
-  svg('circle', { cx: 32, cy: 32, r: 23, fill: 'none', stroke: 'var(--hema)', 'stroke-width': 2.5 }),
-  svg('circle', { cx: 32, cy: 32, r: 11, fill: 'none', stroke: 'var(--eosin)', 'stroke-width': 3 }),
-  svg('path', { d: 'M32 2v9M32 53v9M2 32h9M53 32h9', fill: 'none', stroke: 'var(--hema)', 'stroke-width': 2.5, 'stroke-linecap': 'square' }),
-  svg('circle', { cx: 32, cy: 32, r: 3, fill: 'var(--eosin)' }));
+  svg('defs', {}, svg('linearGradient', { id: 'lensg', x1: 0, x2: 1, y1: 0, y2: 1 },
+    svg('stop', { offset: 0, style: 'stop-color: var(--brand-a)' }), svg('stop', { offset: 1, style: 'stop-color: var(--brand-b)' }))),
+  svg('circle', { cx: 28, cy: 28, r: 17, fill: 'none', stroke: 'url(#lensg)', 'stroke-width': 7 }),
+  svg('path', { d: 'M41 41l15 15', stroke: 'url(#lensg)', 'stroke-width': 7, 'stroke-linecap': 'round' }));
 
 const sun = () => svg('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'aria-hidden': 'true' },
   svg('circle', { cx: 12, cy: 12, r: 4 }), svg('path', { d: 'M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4' }));
@@ -30,6 +31,29 @@ const isDark = () => {
   const t = document.documentElement.getAttribute('data-theme');
   return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
 };
+
+// Every feature in one place. Built when opened, so the page never carries a hidden copy of its own text.
+function openLauncher() {
+  document.querySelector('dialog.launcher')?.remove();
+  const dialog = h('dialog', { class: 'launcher', 'aria-labelledby': 'launcher-title' });
+  const follow = event => {
+    const same = event.currentTarget.getAttribute('href') === location.hash;
+    dialog.close();
+    if (same) { event.preventDefault(); void show(); }
+  };
+  dialog.append(h('div', { class: 'launcher-in' },
+    h('div', { class: 'launcher-head' }, h('h2', { id: 'launcher-title', text: 'Everything in GDC Lens' }),
+      h('button', { class: 'btn', type: 'button', text: 'Close', onclick: () => dialog.close() })),
+    h('h3', { text: 'Try it now, no data needed' }),
+    h('div', { class: 'launcher-grid' }, TRY.map(item => tryCard(item, follow))),
+    h('h3', { text: 'All sections' }),
+    h('div', { class: 'launcher-grid' }, TOOLS.map(item => tryCard(item, follow))),
+    h('p', { class: 'small muted' }, h('a', { href: 'https://github.com/PRITIDIPADAS/gdc_lens', target: '_blank', rel: 'noopener', text: 'Source code on GitHub' }))));
+  dialog.addEventListener('close', () => dialog.remove());
+  dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+  document.body.append(dialog);
+  dialog.showModal();
+}
 
 function buildChrome() {
   const top = document.getElementById('top');
@@ -83,7 +107,8 @@ function buildChrome() {
           h('span', { class: 'brand-word', text: NAME }),
           h('span', { class: 'brand-descriptor', text: 'Cohort transportability research' }))),
       h('div', { class: 'tools' },
-        h('a', { class: 'btn quiet', href: 'https://github.com/PRITIDIPADAS/gdc_lens', target: '_blank', rel: 'noopener', text: 'Source code' }),
+        h('button', { class: 'btn primary features-btn', type: 'button', 'aria-haspopup': 'dialog', text: '✦ Features', onclick: openLauncher }),
+        h('a', { class: 'btn source-link', href: 'https://github.com/PRITIDIPADAS/gdc_lens', target: '_blank', rel: 'noopener', text: 'Source code' }),
         installBtn, connection, themeBtn)),
     h('div', { class: 'nav-band' }, h('div', { class: 'nav-in' }, nav)));
   document.getElementById('foot').append(h('div', { class: 'foot-in' },
@@ -166,8 +191,11 @@ async function show() {
     const mod = await ROUTES[name].load();
     if (my !== token) return;
 
+    const mounted = [];
     const ctx = {
       params,
+      // Runs once the page is in the document: used by the one-tap example links.
+      onMounted(fn) { mounted.push(fn); },
       setParams(obj) {
         const q = new URLSearchParams(obj);
         history.replaceState(null, '', `#/${name}?${q}`);
@@ -186,6 +214,7 @@ async function show() {
     activeStage = stage;
     main.removeAttribute('aria-busy');
     window.scrollTo(0, 0);
+    for (const fn of mounted) Promise.resolve().then(fn).catch(error => console.error('GDC Lens example failed:', error));
   } catch (err) {
     disposePage(stage);
     if (my !== token) return;
