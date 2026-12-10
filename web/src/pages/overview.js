@@ -79,9 +79,9 @@ export async function render(root) {
 
     h('section', { class: 'overview-tool-index' },
       h('div', { class: 'overview-tool-intro' },
-        h('p', { class: 'overview-section-label', text: 'Explore the work' }),
-        h('h2', { text: 'Start with the evidence. Then inspect the tools.' }),
-        h('p', { class: 'ink2', text: 'The site is organised around the study questions, not a generic product feature list.' })),
+        h('p', { class: 'overview-section-label', text: 'Quick access' }),
+        h('h2', { text: 'Your GDC Lens workspace' }),
+        h('p', { class: 'ink2', text: 'Open any tool directly to explore a profile, check a cohort, compare evidence or review the methods.' })),
       h('div', { class: 'overview-tools' },
         toolLink('predict', 'Explore a profile', 'Change the clinical inputs and inspect the model estimate and contribution of each feature.', 'Open predictor'),
         toolLink('evidence', 'Compare held-out sites', 'Review discrimination, calibration, uncertainty, hypotheses and the decision threshold.', 'Open evidence'),
